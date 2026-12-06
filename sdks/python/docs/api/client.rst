@@ -17,7 +17,7 @@ session management, trading, market data retrieval, and WebSocket streaming.
 Construction and lifecycle
 --------------------------
 
-.. class:: O2Client(network=Network.TESTNET, custom_config=None, action_timeout_seconds=30.0)
+.. class:: O2Client(network=Network.TESTNET, custom_config=None, action_timeout_seconds=30.0, *, instant_pro_markets=False, paper_markets=False)
 
    High-level client for the O2 Exchange.
 
@@ -31,6 +31,14 @@ Construction and lifecycle
        should reconcile current state and construct fresh actions after a
        failure.
    :type action_timeout_seconds: float
+   :param instant_pro_markets: Resolve every market lookup, session, order,
+       and balance read against the Turbo Instant Pro catalog
+       (``GET /v1/markets?instant_pro=true``) instead of the canonical one.
+       Instant Pro books have no Turbo sidecar, so Turbo catalog lookups raise
+       ``ValueError``.
+   :type instant_pro_markets: bool
+   :param paper_markets: Deprecated alias for ``instant_pro_markets``.
+   :type paper_markets: bool
 
    The client manages an HTTP session (via ``aiohttp``) and an optional
    WebSocket connection for streaming. Always call :meth:`close` when done,

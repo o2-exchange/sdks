@@ -49,11 +49,21 @@ O2Api
 Market data endpoints
 ~~~~~~~~~~~~~~~~~~~~~
 
-.. method:: O2Api.get_markets()
+.. method:: O2Api.get_markets(*, turbo=False, instant_pro=False, paper=False)
    :async:
 
    ``GET /v1/markets`` — Get all available markets and exchange metadata.
 
+   :param turbo: Fetch the Turbo sidecar catalog (``?turbo=true``).
+   :type turbo: bool
+   :param instant_pro: Fetch only Turbo Instant Pro markets
+       (``?instant_pro=true``). The default and Turbo catalogs never list them.
+   :type instant_pro: bool
+   :param paper: Deprecated alias for ``instant_pro``.
+   :type paper: bool
+   :raises ValueError: If ``turbo`` and ``instant_pro`` are both set.
+   :raises O2Error: If ``instant_pro`` is set and a returned row is not
+       flagged ``instant_pro: true``.
    :returns: Exchange metadata and market definitions.
    :rtype: :class:`~o2_sdk.models.MarketsResponse`
 

@@ -189,6 +189,12 @@ Market models
 
       The quote asset definition.
 
+   .. attribute:: instant_pro
+      :type: bool
+
+      ``True`` for a Turbo Instant Pro book (listed only by
+      ``get_markets(instant_pro=True)``). ``paper`` is a deprecated alias.
+
    .. property:: pair
       :type: str
 
@@ -284,10 +290,44 @@ Market models
    .. attribute:: markets
       :type: list[Market]
 
+   .. attribute:: margin_pools
+      :type: list[MarginPool]
+
+      Every margin pool (primary and Turbo Instant Pro). Empty when the API
+      lists none.
+
    .. property:: chain_id_int
       :type: int
 
       The chain ID as a plain integer.
+
+
+.. class:: MarginPool
+
+   A margin pool from ``margin_pools`` in ``GET /v1/markets``. The Turbo
+   Instant Pro pool is the non-primary entry; its collateral is a paper asset
+   (``ipUSDC`` on testnet), so identify it by ``collateral_asset_id``.
+
+   .. attribute:: pool_id
+      :type: Id
+
+   .. attribute:: accounts_registry_id
+      :type: Id
+
+   .. attribute:: margin_oracle_id
+      :type: Id
+
+   .. attribute:: price_feed_id
+      :type: Id
+
+   .. attribute:: collateral_asset_id
+      :type: Id
+
+   .. attribute:: collateral_decimals
+      :type: int
+
+   .. attribute:: primary
+      :type: bool
 
 
 Account models

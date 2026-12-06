@@ -161,23 +161,34 @@ with a `Market` now use catalog precision and order limits. Refresh any
 stored `Market` whose contract ID no longer matches the catalog before
 submitting another order.
 
-## Paper markets
+## Turbo Instant Pro markets
 
-Paper (Turbo Instant Pro) markets are plain books listed only by
-`GET /v1/markets?paper=true`; the default catalog never includes them.
-Build the client with `paper_markets=True` so every market lookup, session,
-order, and balance read resolves against the paper catalog:
+Turbo Instant Pro markets are plain books quoted in a secondary margin pool's
+paper collateral (`ipETH/ipUSDC` on testnet). They are listed only by
+`GET /v1/markets?instant_pro=true`; the default and Turbo catalogs never
+include them. Build the client with `instant_pro_markets=True` so every market
+lookup, session, order, and balance read resolves against the Instant Pro
+catalog:
 
 ```python
-client = O2Client(network=Network.MAINNET, paper_markets=True)
-market = await client.get_market("pETH/fUSDC")  # market.paper is True
+client = O2Client(network=Network.TESTNET, instant_pro_markets=True)
+market = await client.get_market("ipETH/ipUSDC")  # market.instant_pro is True
 session = await client.create_session(owner, [market])
 ```
 
-`O2Api.get_markets(paper=True)` fetches the paper catalog directly and raises
-`O2Error` if the API returns a row not flagged `paper: true`. Paper books have
-no Turbo sidecar, so `get_markets(turbo=True)` and `get_market(..., turbo=True)`
-raise `ValueError` in paper mode.
+`O2Api.get_markets(instant_pro=True)` fetches the catalog directly and raises
+`O2Error` if the API returns a row not flagged `instant_pro: true`. Instant Pro
+books have no Turbo sidecar, so `get_markets(turbo=True)` and
+`get_market(..., turbo=True)` raise `ValueError` in this mode.
+
+Every `MarketsResponse` carries `margin_pools` (`MarginPool`: `pool_id`,
+`accounts_registry_id`, `margin_oracle_id`, `price_feed_id`,
+`collateral_asset_id`, `collateral_decimals`, `primary`). The Instant Pro pool
+is the non-primary entry; identify its collateral by `collateral_asset_id`, not
+by symbol.
+
+`paper_markets=` / `get_markets(paper=True)` / `Market.paper` remain as
+deprecated aliases.
 
 ## Network Configuration
 

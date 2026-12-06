@@ -246,30 +246,41 @@ class O2Api:
             _assert_market_venue(data, turbo)
         return data
 
-    async def get_markets(self, *, turbo: bool = False, paper: bool = False) -> MarketsResponse:
-        """Fetch the canonical, Turbo, or paper market catalog.
+    async def get_markets(
+        self,
+        *,
+        turbo: bool = False,
+        instant_pro: bool = False,
+        paper: bool = False,
+    ) -> MarketsResponse:
+        """Fetch the canonical, Turbo, or Instant Pro market catalog.
 
         Args:
             turbo: Fetch the Turbo sidecar catalog (``?turbo=true``).
-            paper: Fetch only paper (Turbo Instant Pro) markets
-                (``?paper=true``). Paper books are plain books with no Turbo
-                sidecar, and the default catalog never lists them.
+            instant_pro: Fetch only Turbo Instant Pro markets
+                (``?instant_pro=true``). Instant Pro books are plain books
+                quoted in a secondary margin pool's paper collateral; the
+                default and Turbo catalogs never list them.
+            paper: Deprecated alias for ``instant_pro``.
 
         Raises:
-            ValueError: If both ``turbo`` and ``paper`` are set.
-            O2Error: If ``paper`` is set and the API returns a row not flagged
-                ``paper: true`` (an API without paper support ignores the query
-                and returns the canonical catalog).
+            ValueError: If both ``turbo`` and ``instant_pro`` are set.
+            O2Error: If ``instant_pro`` is set and the API returns a row not
+                flagged ``instant_pro: true`` (an API without Instant Pro
+                support ignores the query and returns the canonical catalog).
         """
-        if turbo and paper:
-            raise ValueError("Paper markets have no Turbo sidecar; set turbo or paper, not both")
-        if paper:
-            data = await self._request("GET", "/v1/markets", params={"paper": "true"})
+        instant_pro = instant_pro or paper
+        if turbo and instant_pro:
+            raise ValueError(
+                "Instant Pro markets have no Turbo sidecar; set turbo or instant_pro, not both"
+            )
+        if instant_pro:
+            data = await self._request("GET", "/v1/markets", params={"instant_pro": "true"})
             if any(
-                market.get("paper") is not True or market.get("turbo") is True
+                market.get("instant_pro") is not True or market.get("turbo") is True
                 for market in data.get("markets", [])
             ):
-                raise O2Error(message="The API did not return the paper market catalog")
+                raise O2Error(message="The API did not return the Instant Pro market catalog")
         elif turbo:
             data = await self._request("GET", "/v1/markets", params={"turbo": "true"})
             if any(
