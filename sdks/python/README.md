@@ -164,27 +164,28 @@ submitting another order.
 ## Turbo Instant Pro markets
 
 Turbo Instant Pro markets are books quoted in a secondary margin pool's
-collateral (`ipETH/ipUSDC` on testnet), and they trade only on their Turbo
-sidecar books. `GET /v1/markets?instant_pro=true` lists the books and
+collateral (`ipETH/ipUSDC` on testnet). Like regular Turbo, Instant Pro users
+trade on each book's Turbo sidecar, while market makers post shared quotes on
+the canonical book. `GET /v1/markets?instant_pro=true` lists the books and
 `GET /v1/markets?instant_pro=true&turbo=true` lists their sidecars; the default
 and Turbo catalogs never include either. Build the client with
 `instant_pro_markets=True`:
 
 ```python
 client = O2Client(network=Network.TESTNET, instant_pro_markets=True)
-market = await client.get_market("ipETH/ipUSDC", turbo=True)  # the sidecar
-session = await client.create_session(owner, [market])
-await client.create_order(market, OrderSide.BUY, "2500", "0.01")
+book = await client.get_market("ipETH/ipUSDC")  # canonical book (market makers)
+sidecar = await client.get_market("ipETH/ipUSDC", turbo=True)  # Instant Pro users
+session = await client.create_session(owner, [sidecar])
 ```
 
 Every trading call (`create_session`, orders, cancels, settles,
-`batch_actions`) resolves its markets against the sidecar catalog before
-signing, whether you pass a symbol, an ID, or a `Market` object, so a symbol
-such as `"ipETH/ipUSDC"` trades on the sidecar. A market must be an Instant Pro
-sidecar quoted in a non-primary margin pool's collateral, or the call raises
-`O2Error` before anything reaches the network. Passing the canonical Instant
-Pro book (`get_market(...)` without `turbo=True`) or a regular market object
-(e.g. `fUNI/fUSDC`) to a trading call fails.
+`batch_actions`) validates its markets before signing, whether you pass a
+symbol, an ID, or a `Market` object. As with regular Turbo, a symbol, ID or
+plain `Market` resolves to the canonical Instant Pro book and a `TurboMarket`
+to its sidecar. A market must be flagged `instant_pro` and quoted in a
+non-primary margin pool's collateral, or the call raises `O2Error` before
+anything reaches the network. Passing a regular market object (e.g.
+`fUNI/fUSDC`) to an Instant Pro client fails.
 
 `O2Api.get_markets(instant_pro=True)` fetches the books and
 `O2Api.get_markets(instant_pro=True, turbo=True)` the sidecars; each raises

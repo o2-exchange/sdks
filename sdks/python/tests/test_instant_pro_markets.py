@@ -1,7 +1,8 @@
 """Tests for the Turbo Instant Pro market catalogs.
 
 ``?instant_pro=true`` lists the Instant Pro books; ``?instant_pro=true&turbo=true``
-lists their Turbo sidecars, which is where Instant Pro trades (fuel-o2#2947).
+lists their Turbo sidecars (fuel-o2#2947). As with regular Turbo, market makers
+post shared quotes on the canonical book and Instant Pro users trade on the sidecar.
 """
 
 from __future__ import annotations
@@ -242,26 +243,27 @@ async def test_instant_pro_client_lists_books_and_sidecars(ipro_client):
     assert [m.contract_id for m in await client.get_markets(turbo=True)] == [IPRO_SIDECAR]
 
 
-@pytest.mark.parametrize("market", ["symbol", "sidecar_object", "market_id"])
-async def test_instant_pro_client_trades_on_the_sidecar(ipro_client, market):
+@pytest.mark.parametrize("market", ["symbol", "book_object", "market_id"])
+async def test_instant_pro_client_trades_the_canonical_book(ipro_client, market):
+    # Market makers post shared quotes on the canonical Instant Pro book.
     client = ipro_client
     target = {
         "symbol": PAIR,
-        "sidecar_object": await client.get_market(PAIR, turbo=True),
+        "book_object": await client.get_market(PAIR),
         "market_id": IPRO_MARKET_ID,
     }[market]
     selected = await client._resolve_trading_market(target)
+    assert not isinstance(selected, TurboMarket)
+    assert selected.contract_id == IPRO_BOOK
+
+
+async def test_instant_pro_client_trades_the_sidecar(ipro_client):
+    # Instant Pro users trade on the sidecar.
+    sidecar = await ipro_client.get_market(PAIR, turbo=True)
+    selected = await ipro_client._resolve_trading_market(sidecar)
     assert isinstance(selected, TurboMarket)
     assert selected.contract_id == IPRO_SIDECAR
-    client.api._request.assert_any_await("GET", "/v1/markets", params=IPRO_TURBO_QUERY)
-
-
-async def test_instant_pro_client_rejects_the_canonical_book_for_trading(ipro_client):
-    # The canonical Instant Pro book is listed for reads, but Instant Pro trades
-    # only on its sidecar.
-    book = await ipro_client.get_market(PAIR)
-    with pytest.raises(O2Error, match="Trading market unavailable"):
-        await ipro_client._resolve_trading_market(book)
+    ipro_client.api._request.assert_any_await("GET", "/v1/markets", params=IPRO_TURBO_QUERY)
 
 
 async def test_instant_pro_client_rejects_canonical_market_objects(ipro_client):
@@ -270,10 +272,12 @@ async def test_instant_pro_client_rejects_canonical_market_objects(ipro_client):
         await ipro_client._resolve_trading_market(canonical)
 
 
-async def test_instant_pro_catalog_rule_requires_a_sidecar(ipro_client):
-    catalog = MarketsResponse.from_dict(IPRO)
-    with pytest.raises(O2Error, match="not an Instant Pro sidecar"):
-        ipro_client._require_catalog_rule(catalog.markets[0], catalog)
+async def test_instant_pro_client_rejects_regular_turbo_sidecar(ipro_client):
+    regular = TurboMarket.from_dict(
+        {**_row(MARKET_ID, Id("2d" * 32)), "canonical_contract_id": CANONICAL_BOOK, "turbo": True}
+    )
+    with pytest.raises(O2Error, match="Trading market unavailable"):
+        await ipro_client._resolve_trading_market(regular)
 
 
 async def test_default_client_never_requests_instant_pro_catalog(monkeypatch):
@@ -335,22 +339,21 @@ def _assert_no_side_effects(mocks: dict[str, AsyncMock]) -> None:
         assert not mock.await_count, f"{name} was called on a rejected market"
 
 
-@pytest.mark.parametrize("as_object", [False, True], ids=["symbol", "market_object"])
-async def test_pro_session_accepts_pro_market_symbol_or_object(ipro_client, monkeypatch, as_object):
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [("symbol", IPRO_BOOK), ("book_object", IPRO_BOOK), ("sidecar_object", IPRO_SIDECAR)],
+)
+async def test_pro_session_accepts_pro_book_or_sidecar(ipro_client, monkeypatch, kind, expected):
     mocks = _session_client(ipro_client, monkeypatch)
-    market = await ipro_client.get_market(PAIR, turbo=True) if as_object else PAIR
+    market = {
+        "symbol": PAIR,
+        "book_object": await ipro_client.get_market(PAIR),
+        "sidecar_object": await ipro_client.get_market(PAIR, turbo=True),
+    }[kind]
     session = await ipro_client.create_session(ipro_client.generate_wallet(), [market])
-    assert session.contract_ids == [IPRO_SIDECAR]
+    assert session.contract_ids == [expected]
     (_, request), _ = mocks["create_session"].await_args
-    assert request["contract_ids"] == [IPRO_SIDECAR]
-
-
-async def test_pro_session_rejects_the_canonical_instant_pro_book(ipro_client, monkeypatch):
-    mocks = _session_client(ipro_client, monkeypatch)
-    book = await ipro_client.get_market(PAIR)
-    with pytest.raises(O2Error, match="Trading market unavailable"):
-        await ipro_client.create_session(ipro_client.generate_wallet(), [book])
-    _assert_no_side_effects(mocks)
+    assert request["contract_ids"] == [expected]
 
 
 @pytest.mark.parametrize(
@@ -408,14 +411,14 @@ async def test_pro_session_rejects_book_quoted_in_primary_pool(
 ):
     client = ipro_client_with_primary_quoted
     mocks = _session_client(client, monkeypatch)
-    market = await client.get_market("ipBTC/USDC", turbo=True) if as_object else "ipBTC/USDC"
+    market = await client.get_market("ipBTC/USDC") if as_object else "ipBTC/USDC"
     with pytest.raises(O2Error, match="not a Turbo Instant Pro market"):
         await client.create_session(client.generate_wallet(), [market])
     _assert_no_side_effects(mocks)
 
 
 async def test_pro_session_rejects_when_no_instant_pro_pool_is_listed(monkeypatch):
-    catalog = {**IPRO_TURBO, "margin_pools": [PRIMARY_POOL]}
+    catalog = {**IPRO, "margin_pools": [PRIMARY_POOL]}
 
     async def request(method, path, *, params=None):
         return catalog
@@ -442,7 +445,7 @@ def _session() -> SessionInfo:
     return SessionInfo(
         session_id=AddressIdentity("0x" + "aa" * 32),
         trade_account_id=TRADE_ACCOUNT,
-        contract_ids=[IPRO_SIDECAR],
+        contract_ids=[IPRO_BOOK],
         session_expiry="9999999999",
         session_private_key=bytes.fromhex("01" * 32),
         owner_address="0x" + "22" * 32,
@@ -473,13 +476,18 @@ def _session() -> SessionInfo:
         "batch_actions_raw",
     ],
 )
-@pytest.mark.parametrize("bad", ["regular", "primary_quoted"])
+@pytest.mark.parametrize("bad", ["regular", "primary_quoted", "primary_quoted_sidecar"])
 async def test_pro_trading_methods_reject_non_pro_market_objects(
     ipro_client_with_primary_quoted, monkeypatch, call, bad
 ):
     client = ipro_client_with_primary_quoted
     mocks = _session_client(client, monkeypatch)
-    market = REGULAR if bad == "regular" else await client.get_market("ipBTC/USDC", turbo=True)
-    with pytest.raises(O2Error):
+    market = {
+        "regular": REGULAR,
+        "primary_quoted": await client.get_market("ipBTC/USDC"),
+        "primary_quoted_sidecar": await client.get_market("ipBTC/USDC", turbo=True),
+    }[bad]
+    # cancel_order(market_id=...) refuses a TurboMarket with ValueError.
+    with pytest.raises((O2Error, ValueError)):
         await call(client, market, _session())
     _assert_no_side_effects(mocks)

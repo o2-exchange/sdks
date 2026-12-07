@@ -34,9 +34,10 @@ Construction and lifecycle
    :param instant_pro_markets: Use the Turbo Instant Pro catalogs instead of
        the canonical ones: market lookups resolve against the Instant Pro books
        (``GET /v1/markets?instant_pro=true``) and Turbo lookups against their
-       sidecars (``?instant_pro=true&turbo=true``). Instant Pro trades only on
-       the sidecars, so every session and order resolves against the sidecar
-       catalog.
+       sidecars (``?instant_pro=true&turbo=true``). As with regular Turbo, a
+       symbol or plain ``Market`` trades the canonical book (market makers'
+       shared quotes) and a ``TurboMarket`` trades its sidecar (Instant Pro
+       users).
    :type instant_pro_markets: bool
 
    The client manages an HTTP session (via ``aiohttp``) and an optional

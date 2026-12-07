@@ -261,7 +261,7 @@ class O2Api:
                 secondary margin pool's collateral; the default and Turbo
                 catalogs never list them. With ``turbo`` as well, fetch the
                 Instant Pro sidecar books
-                (``?instant_pro=true&turbo=true``), where Instant Pro trades.
+                (``?instant_pro=true&turbo=true``), where Instant Pro users trade.
 
         Raises:
             O2Error: If ``instant_pro`` is set and the API returns a row not

@@ -212,11 +212,12 @@ class O2Client:
         custom_config: Endpoint overrides for ``network``.
         action_timeout_seconds: HTTP timeout for action submissions.
         instant_pro_markets: Use the Turbo Instant Pro catalogs in place of the
-            canonical ones. Market lookups resolve against the Instant Pro
+            default ones. Market lookups resolve against the Instant Pro
             books (``GET /v1/markets?instant_pro=true``), and Turbo lookups
             against their sidecars (``?instant_pro=true&turbo=true``).
-            Instant Pro trades only on the sidecars, so every session
-            authorization and order resolves against the sidecar catalog.
+            As with regular Turbo, a symbol or plain ``Market`` trades the
+            canonical book (market makers' shared quotes) and a
+            ``TurboMarket`` trades its sidecar (Instant Pro users).
     """
 
     def __init__(
@@ -694,7 +695,7 @@ class O2Client:
         logger.info("Creating session for markets=%s, expiry_days=%d", markets, expiry_days)
 
         # Resolve markets
-        markets_resp = await self._get_trading_catalog()
+        markets_resp = await self._get_markets_cached()
         contract_ids: list[str] = []
         for m_name in markets:
             # Every entry, symbol or ``Market`` object, resolves against this
@@ -1010,7 +1011,7 @@ class O2Client:
             except ValueError:
                 pass  # Non-numeric expiry format, skip check
 
-        markets_resp = await self._get_trading_catalog()
+        markets_resp = await self._get_markets_cached()
 
         # Prepare the wire groups and pin the market used to encode each one.
         resolved_groups = await self._normalize_market_actions(session, actions, markets_resp)
@@ -1815,16 +1816,6 @@ class O2Client:
                 self._markets_cache = await self.api.get_markets()
         return self._markets_cache
 
-    async def _get_trading_catalog(self) -> MarketsResponse:
-        """The catalog sessions and orders resolve against.
-
-        Instant Pro trades only on its sidecar books, so an Instant Pro client
-        uses ``GET /v1/markets?instant_pro=true&turbo=true``.
-        """
-        if self._instant_pro_markets:
-            return await self._get_turbo_markets_cached()
-        return await self._get_markets_cached()
-
     async def _get_turbo_markets_cached(self) -> MarketsResponse:
         cached = self._turbo_markets_cache
         if (
@@ -1876,8 +1867,7 @@ class O2Client:
     async def _resolve_trading_market(
         self, market: str | Market, canonical: MarketsResponse | None = None
     ) -> Market:
-        if self._instant_pro_markets or isinstance(market, TurboMarket):
-            # Instant Pro trades only on its sidecar books.
+        if isinstance(market, TurboMarket):
             catalog = await self._get_turbo_markets_cached()
         else:
             catalog = canonical or await self._get_markets_cached()
@@ -1901,21 +1891,15 @@ class O2Client:
     def _require_catalog_rule(self, market: Market, catalog: MarketsResponse) -> None:
         """Raise unless ``market`` may be traded by this client.
 
-        An Instant Pro client only trades the Turbo sidecar of a book flagged
-        ``instant_pro`` whose quote asset is a non-primary margin pool's
-        collateral (the same rule the market maker applies when it selects its
-        books). Checked before any signing, since a session registration
-        consumes the owner's nonce.
+        An Instant Pro client only trades books flagged ``instant_pro`` (the
+        canonical book, where market makers post shared quotes, or its Turbo
+        sidecar, where Instant Pro users trade) whose quote asset is a
+        non-primary margin pool's collateral (the same rule the market maker
+        applies when it selects its books). Checked before any signing, since a
+        session registration consumes the owner's nonce.
         """
         if not self._instant_pro_markets:
             return
-        if not isinstance(market, TurboMarket):
-            raise O2Error(
-                message=(
-                    f"Market {market.pair} ({market.contract_id}) is not an Instant Pro "
-                    "sidecar: Instant Pro trades only on its Turbo sidecar books"
-                )
-            )
         if not market.instant_pro or not any(
             not pool.primary and pool.collateral_asset_id == market.quote.asset
             for pool in catalog.margin_pools

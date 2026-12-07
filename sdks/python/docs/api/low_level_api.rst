@@ -59,7 +59,7 @@ Market data endpoints
    :param instant_pro: Fetch only Turbo Instant Pro markets
        (``?instant_pro=true``). The default and Turbo catalogs never list them.
        With ``turbo=True`` as well, fetch the Instant Pro sidecar books
-       (``?instant_pro=true&turbo=true``), where Instant Pro trades.
+       (``?instant_pro=true&turbo=true``), where Instant Pro users trade.
    :type instant_pro: bool
    :raises O2Error: If ``instant_pro`` is set and a returned row is not
        flagged ``instant_pro: true``, or, with ``turbo``, is not a sidecar.
