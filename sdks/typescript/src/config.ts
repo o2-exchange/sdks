@@ -48,7 +48,7 @@ export const TESTNET: NetworkConfig = {
   apiBase: "https://api.testnet.o2.app",
   wsUrl: "wss://api.testnet.o2.app/v1/ws",
   fuelRpc: "https://testnet.fuel.network/v1/graphql",
-  faucetUrl: "https://fuel-o2-faucet.vercel.app/api/testnet/mint-v2",
+  faucetUrl: "https://faucet.o2.app/api/testnet/mint-v2",
 };
 
 /** Pre-configured endpoints for O2 Exchange devnet. */
