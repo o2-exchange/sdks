@@ -24,7 +24,7 @@ impl NetworkConfig {
                 api_base: "https://api.testnet.o2.app".into(),
                 ws_url: "wss://api.testnet.o2.app/v1/ws".into(),
                 fuel_rpc: "https://testnet.fuel.network/v1/graphql".into(),
-                faucet_url: Some("https://fuel-o2-faucet.vercel.app/api/testnet/mint-v2".into()),
+                faucet_url: Some("https://faucet.o2.app/api/testnet/mint-v2".into()),
                 whitelist_required: false,
             },
             Network::Devnet => Self {

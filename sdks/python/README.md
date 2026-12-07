@@ -161,6 +161,42 @@ with a `Market` now use catalog precision and order limits. Refresh any
 stored `Market` whose contract ID no longer matches the catalog before
 submitting another order.
 
+## Turbo Instant Pro markets
+
+Turbo Instant Pro markets are books quoted in a secondary margin pool's
+collateral (`ipETH/ipUSDC` on testnet). Like regular Turbo, Instant Pro users
+trade on each book's Turbo sidecar, while market makers post shared quotes on
+the canonical book. `GET /v1/markets?instant_pro=true` lists the books and
+`GET /v1/markets?instant_pro=true&turbo=true` lists their sidecars; the default
+and Turbo catalogs never include either. Build the client with
+`instant_pro_markets=True`:
+
+```python
+client = O2Client(network=Network.TESTNET, instant_pro_markets=True)
+book = await client.get_market("ipETH/ipUSDC")  # canonical book (market makers)
+sidecar = await client.get_market("ipETH/ipUSDC", turbo=True)  # Instant Pro users
+session = await client.create_session(owner, [sidecar])
+```
+
+Every trading call (`create_session`, orders, cancels, settles,
+`batch_actions`) validates its markets before signing, whether you pass a
+symbol, an ID, or a `Market` object. As with regular Turbo, a symbol, ID or
+plain `Market` resolves to the canonical Instant Pro book and a `TurboMarket`
+to its sidecar. A market must be flagged `instant_pro` and quoted in a
+non-primary margin pool's collateral, or the call raises `O2Error` before
+anything reaches the network. Passing a regular market object (e.g.
+`fUNI/fUSDC`) to an Instant Pro client fails.
+
+`O2Api.get_markets(instant_pro=True)` fetches the books and
+`O2Api.get_markets(instant_pro=True, turbo=True)` the sidecars; each raises
+`O2Error` if the API returns a row that is not an Instant Pro book or sidecar.
+
+Every `MarketsResponse` carries `margin_pools` (`MarginPool`: `pool_id`,
+`accounts_registry_id`, `margin_oracle_id`, `price_feed_id`,
+`collateral_asset_id`, `collateral_decimals`, `primary`). The Instant Pro pool
+is the non-primary entry; identify its collateral by `collateral_asset_id`, not
+by symbol.
+
 ## Network Configuration
 
 Default network configs:
@@ -170,7 +206,7 @@ Default network configs:
 | REST API | `https://api.o2.app` | `https://api.testnet.o2.app` | `https://api.devnet.o2.app` |
 | WebSocket | `wss://api.o2.app/v1/ws` | `wss://api.testnet.o2.app/v1/ws` | `wss://api.devnet.o2.app/v1/ws` |
 | Fuel RPC | `https://mainnet.fuel.network/v1/graphql` | `https://testnet.fuel.network/v1/graphql` | `https://devnet.fuel.network/v1/graphql` |
-| Faucet | none | `https://fuel-o2-faucet.vercel.app/api/testnet/mint-v2` | `https://fuel-o2-faucet.vercel.app/api/devnet/mint-v2` |
+| Faucet | none | `https://faucet.o2.app/api/testnet/mint-v2` | `https://fuel-o2-faucet.vercel.app/api/devnet/mint-v2` |
 | Fast Bridge API ([info](#fast-bridge)) | `https://bridge.o2.app` | `https://bridge.testnet.o2.app` | not available |
 
 > [!WARNING]

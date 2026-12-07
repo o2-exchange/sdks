@@ -26,7 +26,7 @@ NETWORK_CONFIGS: dict[Network, NetworkConfig] = {
         api_base="https://api.testnet.o2.app",
         ws_url="wss://api.testnet.o2.app/v1/ws",
         fuel_rpc="https://testnet.fuel.network/v1/graphql",
-        faucet_url="https://fuel-o2-faucet.vercel.app/api/testnet/mint-v2",
+        faucet_url="https://faucet.o2.app/api/testnet/mint-v2",
         whitelist_required=False,
     ),
     Network.DEVNET: NetworkConfig(

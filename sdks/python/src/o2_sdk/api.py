@@ -246,9 +246,50 @@ class O2Api:
             _assert_market_venue(data, turbo)
         return data
 
-    async def get_markets(self, *, turbo: bool = False) -> MarketsResponse:
-        """Fetch the canonical or Turbo market catalog."""
-        if turbo:
+    async def get_markets(
+        self,
+        *,
+        turbo: bool = False,
+        instant_pro: bool = False,
+    ) -> MarketsResponse:
+        """Fetch the canonical, Turbo, or Instant Pro market catalog.
+
+        Args:
+            turbo: Fetch the Turbo sidecar catalog (``?turbo=true``).
+            instant_pro: Fetch only Turbo Instant Pro markets
+                (``?instant_pro=true``). Instant Pro books are quoted in a
+                secondary margin pool's collateral; the default and Turbo
+                catalogs never list them. With ``turbo`` as well, fetch the
+                Instant Pro sidecar books
+                (``?instant_pro=true&turbo=true``), where Instant Pro users trade.
+
+        Raises:
+            O2Error: If ``instant_pro`` is set and the API returns a row not
+                flagged ``instant_pro: true`` (an API without Instant Pro
+                support ignores the query and returns the canonical catalog),
+                or, with ``turbo``, a row that is not a sidecar.
+        """
+        if turbo and instant_pro:
+            data = await self._request(
+                "GET", "/v1/markets", params={"instant_pro": "true", "turbo": "true"}
+            )
+            if any(
+                market.get("instant_pro") is not True
+                or market.get("turbo") is not True
+                or not market.get("canonical_contract_id")
+                for market in data.get("markets", [])
+            ):
+                raise O2Error(
+                    message="The API did not return the Instant Pro sidecar market catalog"
+                )
+        elif instant_pro:
+            data = await self._request("GET", "/v1/markets", params={"instant_pro": "true"})
+            if any(
+                market.get("instant_pro") is not True or market.get("turbo") is True
+                for market in data.get("markets", [])
+            ):
+                raise O2Error(message="The API did not return the Instant Pro market catalog")
+        elif turbo:
             data = await self._request("GET", "/v1/markets", params={"turbo": "true"})
             if any(
                 market.get("turbo") is not True or not market.get("canonical_contract_id")

@@ -199,6 +199,9 @@ class Market:
     price_window: int
     base: MarketAsset
     quote: MarketAsset
+    # A Turbo Instant Pro book, listed only by ``get_markets(instant_pro=True)``.
+    # Keyword-only so subclasses can still declare required fields.
+    instant_pro: bool = field(default=False, kw_only=True)
 
     @classmethod
     def from_dict(cls, d: dict) -> Market:
@@ -218,6 +221,7 @@ class Market:
             "price_window": int(d.get("price_window", 0)),
             "base": MarketAsset.from_dict(d["base"]),
             "quote": MarketAsset.from_dict(d["quote"]),
+            "instant_pro": d.get("instant_pro") is True,
         }
 
     @property
@@ -320,6 +324,39 @@ class TurboMarket(Market):
 
 
 @dataclass
+class MarginPool:
+    """A margin pool listed in ``GET /v1/markets`` ``margin_pools``.
+
+    The primary pool backs Turbo margin accounts. A non-primary pool (Turbo
+    Instant Pro) has its own accounts registry and oracle and is collateralized
+    in its own asset (``ipUSDC`` on testnet); match ``collateral_asset_id``
+    against a market's quote asset rather than relying on the symbol.
+    """
+
+    pool_id: Id
+    accounts_registry_id: Id
+    margin_oracle_id: Id
+    price_feed_id: Id
+    collateral_asset_id: Id
+    collateral_decimals: int
+    primary: bool
+
+    @classmethod
+    def from_dict(cls, d: dict) -> MarginPool:
+        # Lenient like ``MarketsResponse``: a pool-shape change must not break
+        # the market catalog every client depends on.
+        return cls(
+            pool_id=Id(d.get("pool_id") or _ZERO_ID),
+            accounts_registry_id=Id(d.get("accounts_registry_id") or _ZERO_ID),
+            margin_oracle_id=Id(d.get("margin_oracle_id") or _ZERO_ID),
+            price_feed_id=Id(d.get("price_feed_id") or _ZERO_ID),
+            collateral_asset_id=Id(d.get("collateral_asset_id") or _ZERO_ID),
+            collateral_decimals=int(d.get("collateral_decimals") or 0),
+            primary=d.get("primary") is True,
+        )
+
+
+@dataclass
 class MarketsResponse:
     books_registry_id: Id
     accounts_registry_id: Id
@@ -327,6 +364,8 @@ class MarketsResponse:
     chain_id: str
     base_asset_id: Id
     markets: list[Market]
+    # Every margin pool (primary and Instant Pro); empty when the API lists none.
+    margin_pools: list[MarginPool] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, d: dict) -> MarketsResponse:
@@ -337,6 +376,7 @@ class MarketsResponse:
             chain_id=d.get("chain_id", "0x0000000000000000"),
             base_asset_id=Id(d.get("base_asset_id") or _ZERO_ID),
             markets=[Market.from_dict(m) for m in d.get("markets", [])],
+            margin_pools=[MarginPool.from_dict(p) for p in d.get("margin_pools") or []],
         )
 
     @property
