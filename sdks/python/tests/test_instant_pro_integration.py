@@ -11,7 +11,7 @@ import os
 
 import pytest
 
-from o2_sdk import Network, O2Client
+from o2_sdk import Network, O2Client, TurboMarket
 
 pytestmark = pytest.mark.integration
 
@@ -51,4 +51,24 @@ async def test_list_instant_pro_markets():
     for m in catalog.markets:
         assert any(_same_id(p.collateral_asset_id, m.quote.asset) for p in ipro_pools), (
             f"{m.pair} is not quoted in an Instant Pro pool's collateral"
+        )
+
+
+async def test_list_instant_pro_sidecars():
+    # Needs an o2-api with fuel-o2#2947 (``?instant_pro=true&turbo=true``).
+    network = Network(os.environ.get("O2_NETWORK", Network.TESTNET.value))
+    async with O2Client(network=network, instant_pro_markets=True) as client:
+        books = await client.api.get_markets(instant_pro=True)
+        sidecars = await client.get_markets(turbo=True)
+
+    print(f"\n{network.value}: {len(sidecars)} Instant Pro sidecar(s)")
+    for m in sidecars:
+        print(f"  {m.pair} sidecar={m.contract_id} canonical={m.canonical_contract_id}")
+
+    assert sidecars, "no Instant Pro sidecars listed"
+    canonical = {str(m.contract_id).lower() for m in books.markets}
+    for m in sidecars:
+        assert isinstance(m, TurboMarket) and m.instant_pro
+        assert str(m.canonical_contract_id).lower() in canonical, (
+            f"{m.pair} sidecar points at a book missing from the Instant Pro catalog"
         )

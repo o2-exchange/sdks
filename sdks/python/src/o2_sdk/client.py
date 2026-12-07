@@ -211,13 +211,12 @@ class O2Client:
         network: Network whose default endpoints to use.
         custom_config: Endpoint overrides for ``network``.
         action_timeout_seconds: HTTP timeout for action submissions.
-        instant_pro_markets: Use the Turbo Instant Pro market catalog
-            (``GET /v1/markets?instant_pro=true``) in place of the canonical
-            one. Every market lookup, session authorization, order, and
-            balance read then resolves against Instant Pro books only. These
-            books have no Turbo sidecar, so Turbo catalog lookups raise
-            ``ValueError``.
-        paper_markets: Deprecated alias for ``instant_pro_markets``.
+        instant_pro_markets: Use the Turbo Instant Pro catalogs in place of the
+            canonical ones. Market lookups resolve against the Instant Pro
+            books (``GET /v1/markets?instant_pro=true``), and Turbo lookups
+            against their sidecars (``?instant_pro=true&turbo=true``).
+            Instant Pro trades only on the sidecars, so every session
+            authorization and order resolves against the sidecar catalog.
     """
 
     def __init__(
@@ -227,14 +226,13 @@ class O2Client:
         action_timeout_seconds: float = 30.0,
         *,
         instant_pro_markets: bool = False,
-        paper_markets: bool = False,
     ):
         if action_timeout_seconds <= 0:
             raise ValueError("action_timeout_seconds must be greater than zero")
         self._config = custom_config or get_config(network)
         self._network = network
         self._action_timeout_seconds = action_timeout_seconds
-        self._instant_pro_markets = instant_pro_markets or paper_markets
+        self._instant_pro_markets = instant_pro_markets
         self.api = O2Api(
             self._config,
             action_timeout_seconds=action_timeout_seconds,
@@ -696,7 +694,7 @@ class O2Client:
         logger.info("Creating session for markets=%s, expiry_days=%d", markets, expiry_days)
 
         # Resolve markets
-        markets_resp = await self._get_markets_cached()
+        markets_resp = await self._get_trading_catalog()
         contract_ids: list[str] = []
         for m_name in markets:
             # Every entry, symbol or ``Market`` object, resolves against this
@@ -1012,7 +1010,7 @@ class O2Client:
             except ValueError:
                 pass  # Non-numeric expiry format, skip check
 
-        markets_resp = await self._get_markets_cached()
+        markets_resp = await self._get_trading_catalog()
 
         # Prepare the wire groups and pin the market used to encode each one.
         resolved_groups = await self._normalize_market_actions(session, actions, markets_resp)
@@ -1817,9 +1815,17 @@ class O2Client:
                 self._markets_cache = await self.api.get_markets()
         return self._markets_cache
 
-    async def _get_turbo_markets_cached(self) -> MarketsResponse:
+    async def _get_trading_catalog(self) -> MarketsResponse:
+        """The catalog sessions and orders resolve against.
+
+        Instant Pro trades only on its sidecar books, so an Instant Pro client
+        uses ``GET /v1/markets?instant_pro=true&turbo=true``.
+        """
         if self._instant_pro_markets:
-            raise ValueError("Instant Pro markets have no Turbo sidecar")
+            return await self._get_turbo_markets_cached()
+        return await self._get_markets_cached()
+
+    async def _get_turbo_markets_cached(self) -> MarketsResponse:
         cached = self._turbo_markets_cache
         if (
             cached is not None
@@ -1837,7 +1843,7 @@ class O2Client:
 
     async def _refresh_turbo_markets(self) -> MarketsResponse:
         try:
-            result = await self.api.get_markets(turbo=True)
+            result = await self.api.get_markets(turbo=True, instant_pro=self._instant_pro_markets)
             self._turbo_markets_cache = result
             self._turbo_markets_updated_at = time.monotonic()
             return result
@@ -1870,7 +1876,8 @@ class O2Client:
     async def _resolve_trading_market(
         self, market: str | Market, canonical: MarketsResponse | None = None
     ) -> Market:
-        if isinstance(market, TurboMarket):
+        if self._instant_pro_markets or isinstance(market, TurboMarket):
+            # Instant Pro trades only on its sidecar books.
             catalog = await self._get_turbo_markets_cached()
         else:
             catalog = canonical or await self._get_markets_cached()
@@ -1894,13 +1901,21 @@ class O2Client:
     def _require_catalog_rule(self, market: Market, catalog: MarketsResponse) -> None:
         """Raise unless ``market`` may be traded by this client.
 
-        An Instant Pro client only trades books flagged ``instant_pro`` whose
-        quote asset is a non-primary margin pool's collateral (the same rule the
-        market maker applies when it selects its books). Checked before any
-        signing, since a session registration consumes the owner's nonce.
+        An Instant Pro client only trades the Turbo sidecar of a book flagged
+        ``instant_pro`` whose quote asset is a non-primary margin pool's
+        collateral (the same rule the market maker applies when it selects its
+        books). Checked before any signing, since a session registration
+        consumes the owner's nonce.
         """
         if not self._instant_pro_markets:
             return
+        if not isinstance(market, TurboMarket):
+            raise O2Error(
+                message=(
+                    f"Market {market.pair} ({market.contract_id}) is not an Instant Pro "
+                    "sidecar: Instant Pro trades only on its Turbo sidecar books"
+                )
+            )
         if not market.instant_pro or not any(
             not pool.primary and pool.collateral_asset_id == market.quote.asset
             for pool in catalog.margin_pools

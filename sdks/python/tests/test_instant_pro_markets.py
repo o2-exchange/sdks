@@ -1,4 +1,8 @@
-"""Tests for the Turbo Instant Pro market catalog (``?instant_pro=true``)."""
+"""Tests for the Turbo Instant Pro market catalogs.
+
+``?instant_pro=true`` lists the Instant Pro books; ``?instant_pro=true&turbo=true``
+lists their Turbo sidecars, which is where Instant Pro trades (fuel-o2#2947).
+"""
 
 from __future__ import annotations
 
@@ -27,8 +31,10 @@ MARKET_ID = Id("01" * 32)
 CANONICAL_BOOK = Id("02" * 32)
 IPRO_MARKET_ID = Id("0c" * 32)
 IPRO_BOOK = Id("0d" * 32)
+IPRO_SIDECAR = Id("1d" * 32)
 PAIR = "FUEL/USDC"
 IPRO_QUERY = {"instant_pro": "true"}
+IPRO_TURBO_QUERY = {"instant_pro": "true", "turbo": "true"}
 
 # Shape of ``margin_pools`` as served by o2-api (fuel-o2#2921).
 PRIMARY_POOL = {
@@ -71,9 +77,31 @@ IPRO = {
 }
 
 
+def _sidecar_row(row: dict, sidecar: str) -> dict:
+    """The ``?instant_pro=true&turbo=true`` row for an Instant Pro book."""
+    return {
+        **row,
+        "contract_id": sidecar,
+        "canonical_contract_id": row["contract_id"],
+        "turbo": True,
+    }
+
+
+def _sidecar_catalog(catalog: dict, sidecars: dict[str, str]) -> dict:
+    return {
+        **catalog,
+        "markets": [_sidecar_row(m, sidecars[m["contract_id"]]) for m in catalog["markets"]],
+    }
+
+
+IPRO_TURBO = _sidecar_catalog(IPRO, {IPRO_BOOK: IPRO_SIDECAR})
+
+
 async def _catalog_request(method, path, *, params=None):
     assert (method, path) == ("GET", "/v1/markets")
-    return IPRO if params == IPRO_QUERY else CANONICAL
+    return {None: CANONICAL, str(IPRO_QUERY): IPRO, str(IPRO_TURBO_QUERY): IPRO_TURBO}[
+        None if params is None else str(params)
+    ]
 
 
 @pytest.fixture
@@ -91,11 +119,7 @@ def test_market_instant_pro_flag_defaults_false_and_parses_true():
     ipro = Market.from_dict(_row(IPRO_MARKET_ID, IPRO_BOOK, instant_pro=True))
     assert type(ipro) is Market
     assert ipro.instant_pro is True
-    assert ipro.paper is True  # deprecated alias
     assert asdict(ipro)["instant_pro"] is True
-
-    # The pre-#2921 ``paper`` row flag is not Instant Pro.
-    assert Market.from_dict(_row(MARKET_ID, CANONICAL_BOOK, paper=True)).instant_pro is False
 
     sidecar = Market.from_dict(
         _row(MARKET_ID, Id("03" * 32), turbo=True, canonical_contract_id=CANONICAL_BOOK)
@@ -152,9 +176,8 @@ async def test_default_catalog_request_is_unchanged(api):
     assert [m.instant_pro for m in resp.markets] == [False]
 
 
-@pytest.mark.parametrize("kwargs", [{"instant_pro": True}, {"paper": True}])
-async def test_instant_pro_catalog_sends_instant_pro_query(api, kwargs):
-    resp = await api.get_markets(**kwargs)
+async def test_instant_pro_catalog_sends_instant_pro_query(api):
+    resp = await api.get_markets(instant_pro=True)
     api._request.assert_awaited_once_with("GET", "/v1/markets", params=IPRO_QUERY)
     assert [(m.contract_id, m.instant_pro) for m in resp.markets] == [(IPRO_BOOK, True)]
     assert [p.primary for p in resp.margin_pools] == [True, False]
@@ -170,38 +193,41 @@ async def test_instant_pro_catalog_rejects_api_without_instant_pro_support(api):
         await api.get_markets(instant_pro=True)
 
 
-async def test_instant_pro_catalog_rejects_legacy_paper_rows(api):
-    # Rows flagged only with the pre-#2921 ``paper`` key are not accepted.
-    api._request.side_effect = None
-    api._request.return_value = {
-        "chain_id": "0x0",
-        "markets": [_row(IPRO_MARKET_ID, IPRO_BOOK, paper=True)],
-    }
-    with pytest.raises(O2Error, match="Instant Pro market catalog"):
-        await api.get_markets(instant_pro=True)
-
-
 async def test_instant_pro_catalog_accepts_empty_list(api):
     api._request.side_effect = None
     api._request.return_value = {"chain_id": "0x0", "markets": []}
     assert (await api.get_markets(instant_pro=True)).markets == []
 
 
-@pytest.mark.parametrize("kwargs", [{"instant_pro": True}, {"paper": True}])
-async def test_instant_pro_and_turbo_are_mutually_exclusive(api, kwargs):
-    with pytest.raises(ValueError, match="not both"):
-        await api.get_markets(turbo=True, **kwargs)
-    api._request.assert_not_awaited()
+async def test_instant_pro_sidecar_catalog_sends_both_flags(api):
+    resp = await api.get_markets(instant_pro=True, turbo=True)
+    api._request.assert_awaited_once_with("GET", "/v1/markets", params=IPRO_TURBO_QUERY)
+    (market,) = resp.markets
+    assert isinstance(market, TurboMarket)
+    assert (market.contract_id, market.canonical_contract_id, market.instant_pro) == (
+        IPRO_SIDECAR,
+        IPRO_BOOK,
+        True,
+    )
+    assert [p.primary for p in resp.margin_pools] == [True, False]
 
 
-@pytest.fixture(params=["instant_pro_markets", "paper_markets"])
-async def ipro_client(monkeypatch, request):
-    async with O2Client(**{request.param: True}) as client:
+@pytest.mark.parametrize("catalog", [IPRO, CANONICAL], ids=["canonical_ipro_rows", "regular_rows"])
+async def test_instant_pro_sidecar_catalog_rejects_non_sidecar_rows(api, catalog):
+    api._request.side_effect = None
+    api._request.return_value = catalog
+    with pytest.raises(O2Error, match="Instant Pro sidecar market catalog"):
+        await api.get_markets(instant_pro=True, turbo=True)
+
+
+@pytest.fixture
+async def ipro_client(monkeypatch):
+    async with O2Client(instant_pro_markets=True) as client:
         monkeypatch.setattr(client.api, "_request", AsyncMock(side_effect=_catalog_request))
         yield client
 
 
-async def test_instant_pro_client_resolves_markets_from_instant_pro_catalog(ipro_client):
+async def test_instant_pro_client_lists_books_and_sidecars(ipro_client):
     client = ipro_client
     market = await client.get_market(PAIR)
     assert (market.market_id, market.contract_id, market.instant_pro) == (
@@ -210,9 +236,32 @@ async def test_instant_pro_client_resolves_markets_from_instant_pro_catalog(ipro
         True,
     )
     assert [m.contract_id for m in await client.get_markets()] == [IPRO_BOOK]
-    assert (await client._resolve_trading_market(market)).contract_id == IPRO_BOOK
-    assert (await client._resolve_trading_market(PAIR)).contract_id == IPRO_BOOK
-    client.api._request.assert_awaited_once_with("GET", "/v1/markets", params=IPRO_QUERY)
+    sidecar = await client.get_market(PAIR, turbo=True)
+    assert isinstance(sidecar, TurboMarket)
+    assert (sidecar.contract_id, sidecar.canonical_contract_id) == (IPRO_SIDECAR, IPRO_BOOK)
+    assert [m.contract_id for m in await client.get_markets(turbo=True)] == [IPRO_SIDECAR]
+
+
+@pytest.mark.parametrize("market", ["symbol", "sidecar_object", "market_id"])
+async def test_instant_pro_client_trades_on_the_sidecar(ipro_client, market):
+    client = ipro_client
+    target = {
+        "symbol": PAIR,
+        "sidecar_object": await client.get_market(PAIR, turbo=True),
+        "market_id": IPRO_MARKET_ID,
+    }[market]
+    selected = await client._resolve_trading_market(target)
+    assert isinstance(selected, TurboMarket)
+    assert selected.contract_id == IPRO_SIDECAR
+    client.api._request.assert_any_await("GET", "/v1/markets", params=IPRO_TURBO_QUERY)
+
+
+async def test_instant_pro_client_rejects_the_canonical_book_for_trading(ipro_client):
+    # The canonical Instant Pro book is listed for reads, but Instant Pro trades
+    # only on its sidecar.
+    book = await ipro_client.get_market(PAIR)
+    with pytest.raises(O2Error, match="Trading market unavailable"):
+        await ipro_client._resolve_trading_market(book)
 
 
 async def test_instant_pro_client_rejects_canonical_market_objects(ipro_client):
@@ -221,12 +270,10 @@ async def test_instant_pro_client_rejects_canonical_market_objects(ipro_client):
         await ipro_client._resolve_trading_market(canonical)
 
 
-async def test_instant_pro_client_has_no_turbo_catalog(ipro_client):
-    with pytest.raises(ValueError, match="no Turbo sidecar"):
-        await ipro_client.get_markets(turbo=True)
-    with pytest.raises(ValueError, match="no Turbo sidecar"):
-        await ipro_client.get_market(PAIR, turbo=True)
-    ipro_client.api._request.assert_not_awaited()
+async def test_instant_pro_catalog_rule_requires_a_sidecar(ipro_client):
+    catalog = MarketsResponse.from_dict(IPRO)
+    with pytest.raises(O2Error, match="not an Instant Pro sidecar"):
+        ipro_client._require_catalog_rule(catalog.markets[0], catalog)
 
 
 async def test_default_client_never_requests_instant_pro_catalog(monkeypatch):
@@ -247,6 +294,7 @@ REGULAR = Market.from_dict(_row(MARKET_ID, CANONICAL_BOOK))
 # pool's collateral: the MM's pool rule rejects it, so the SDK must too.
 PRIMARY_QUOTED_ID = Id("0e" * 32)
 PRIMARY_QUOTED_BOOK = Id("0f" * 32)
+PRIMARY_QUOTED_SIDECAR = Id("1f" * 32)
 
 
 def _primary_quoted_row() -> dict:
@@ -290,11 +338,19 @@ def _assert_no_side_effects(mocks: dict[str, AsyncMock]) -> None:
 @pytest.mark.parametrize("as_object", [False, True], ids=["symbol", "market_object"])
 async def test_pro_session_accepts_pro_market_symbol_or_object(ipro_client, monkeypatch, as_object):
     mocks = _session_client(ipro_client, monkeypatch)
-    market = await ipro_client.get_market(PAIR) if as_object else PAIR
+    market = await ipro_client.get_market(PAIR, turbo=True) if as_object else PAIR
     session = await ipro_client.create_session(ipro_client.generate_wallet(), [market])
-    assert session.contract_ids == [IPRO_BOOK]
+    assert session.contract_ids == [IPRO_SIDECAR]
     (_, request), _ = mocks["create_session"].await_args
-    assert request["contract_ids"] == [IPRO_BOOK]
+    assert request["contract_ids"] == [IPRO_SIDECAR]
+
+
+async def test_pro_session_rejects_the_canonical_instant_pro_book(ipro_client, monkeypatch):
+    mocks = _session_client(ipro_client, monkeypatch)
+    book = await ipro_client.get_market(PAIR)
+    with pytest.raises(O2Error, match="Trading market unavailable"):
+        await ipro_client.create_session(ipro_client.generate_wallet(), [book])
+    _assert_no_side_effects(mocks)
 
 
 @pytest.mark.parametrize(
@@ -332,10 +388,14 @@ async def test_pro_session_rejects_forged_instant_pro_flag(ipro_client, monkeypa
 @pytest.fixture
 async def ipro_client_with_primary_quoted(monkeypatch):
     catalog = {**IPRO, "markets": [*IPRO["markets"], _primary_quoted_row()]}
+    sidecars = _sidecar_catalog(
+        catalog, {IPRO_BOOK: IPRO_SIDECAR, PRIMARY_QUOTED_BOOK: PRIMARY_QUOTED_SIDECAR}
+    )
 
     async def request(method, path, *, params=None):
-        assert (method, path, params) == ("GET", "/v1/markets", IPRO_QUERY)
-        return catalog
+        assert (method, path) == ("GET", "/v1/markets")
+        assert params in (IPRO_QUERY, IPRO_TURBO_QUERY)
+        return sidecars if params == IPRO_TURBO_QUERY else catalog
 
     async with O2Client(instant_pro_markets=True) as client:
         monkeypatch.setattr(client.api, "_request", AsyncMock(side_effect=request))
@@ -348,14 +408,14 @@ async def test_pro_session_rejects_book_quoted_in_primary_pool(
 ):
     client = ipro_client_with_primary_quoted
     mocks = _session_client(client, monkeypatch)
-    market = await client.get_market("ipBTC/USDC") if as_object else "ipBTC/USDC"
+    market = await client.get_market("ipBTC/USDC", turbo=True) if as_object else "ipBTC/USDC"
     with pytest.raises(O2Error, match="not a Turbo Instant Pro market"):
         await client.create_session(client.generate_wallet(), [market])
     _assert_no_side_effects(mocks)
 
 
 async def test_pro_session_rejects_when_no_instant_pro_pool_is_listed(monkeypatch):
-    catalog = {**IPRO, "margin_pools": [PRIMARY_POOL]}
+    catalog = {**IPRO_TURBO, "margin_pools": [PRIMARY_POOL]}
 
     async def request(method, path, *, params=None):
         return catalog
@@ -382,7 +442,7 @@ def _session() -> SessionInfo:
     return SessionInfo(
         session_id=AddressIdentity("0x" + "aa" * 32),
         trade_account_id=TRADE_ACCOUNT,
-        contract_ids=[IPRO_BOOK],
+        contract_ids=[IPRO_SIDECAR],
         session_expiry="9999999999",
         session_private_key=bytes.fromhex("01" * 32),
         owner_address="0x" + "22" * 32,
@@ -419,7 +479,7 @@ async def test_pro_trading_methods_reject_non_pro_market_objects(
 ):
     client = ipro_client_with_primary_quoted
     mocks = _session_client(client, monkeypatch)
-    market = REGULAR if bad == "regular" else await client.get_market("ipBTC/USDC")
+    market = REGULAR if bad == "regular" else await client.get_market("ipBTC/USDC", turbo=True)
     with pytest.raises(O2Error):
         await call(client, market, _session())
     _assert_no_side_effects(mocks)

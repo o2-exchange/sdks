@@ -225,11 +225,6 @@ class Market:
         }
 
     @property
-    def paper(self) -> bool:
-        """Deprecated alias for :attr:`instant_pro`."""
-        return self.instant_pro
-
-    @property
     def pair(self) -> str:
         return f"{self.base.symbol}/{self.quote.symbol}"
 
@@ -334,7 +329,7 @@ class MarginPool:
 
     The primary pool backs Turbo margin accounts. A non-primary pool (Turbo
     Instant Pro) has its own accounts registry and oracle and is collateralized
-    in a paper asset (``ipUSDC`` on testnet); match ``collateral_asset_id``
+    in its own asset (``ipUSDC`` on testnet); match ``collateral_asset_id``
     against a market's quote asset rather than relying on the symbol.
     """
 

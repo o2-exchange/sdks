@@ -193,7 +193,8 @@ Market models
       :type: bool
 
       ``True`` for a Turbo Instant Pro book (listed only by
-      ``get_markets(instant_pro=True)``). ``paper`` is a deprecated alias.
+      ``get_markets(instant_pro=True)``, or its sidecar via
+      ``get_markets(instant_pro=True, turbo=True)``).
 
    .. property:: pair
       :type: str
@@ -305,7 +306,7 @@ Market models
 .. class:: MarginPool
 
    A margin pool from ``margin_pools`` in ``GET /v1/markets``. The Turbo
-   Instant Pro pool is the non-primary entry; its collateral is a paper asset
+   Instant Pro pool is the non-primary entry; its collateral is its own asset
    (``ipUSDC`` on testnet), so identify it by ``collateral_asset_id``.
 
    .. attribute:: pool_id
