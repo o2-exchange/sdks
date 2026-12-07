@@ -176,6 +176,13 @@ market = await client.get_market("ipETH/ipUSDC")  # market.instant_pro is True
 session = await client.create_session(owner, [market])
 ```
 
+Every trading call (`create_session`, orders, cancels, settles,
+`batch_actions`) validates its markets against that catalog before signing,
+whether you pass a symbol, an ID, or a `Market` object. A market must be
+flagged `instant_pro` and quoted in a non-primary margin pool's collateral, or
+the call raises `O2Error` before anything reaches the network. Passing a
+regular market object (e.g. `fUNI/fUSDC`) to an Instant Pro client fails.
+
 `O2Api.get_markets(instant_pro=True)` fetches the catalog directly and raises
 `O2Error` if the API returns a row not flagged `instant_pro: true`. Instant Pro
 books have no Turbo sidecar, so `get_markets(turbo=True)` and

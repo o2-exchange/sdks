@@ -7,7 +7,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from o2_sdk import Id, MarginPool, Market, MarketsResponse, O2Client, O2Error, TurboMarket
+from o2_sdk import (
+    AddressIdentity,
+    Id,
+    MarginPool,
+    Market,
+    MarketActions,
+    MarketsResponse,
+    O2Client,
+    O2Error,
+    OrderSide,
+    SessionInfo,
+    TurboMarket,
+)
 from o2_sdk.api import O2Api
 from o2_sdk.config import Network, get_config
 
@@ -222,3 +234,192 @@ async def test_default_client_never_requests_instant_pro_catalog(monkeypatch):
         monkeypatch.setattr(client.api, "_request", AsyncMock(side_effect=_catalog_request))
         assert (await client.get_market(PAIR)).contract_id == CANONICAL_BOOK
         client.api._request.assert_awaited_once_with("GET", "/v1/markets")
+
+
+# ---------------------------------------------------------------------------
+# A Pro client validates every market it is about to sign for: symbols and
+# ``Market`` objects alike, before any network side effect.
+# ---------------------------------------------------------------------------
+
+TRADE_ACCOUNT = "0x" + "11" * 32
+REGULAR = Market.from_dict(_row(MARKET_ID, CANONICAL_BOOK))
+# Flagged instant_pro, listed in the Pro catalog, but quoted in the primary
+# pool's collateral: the MM's pool rule rejects it, so the SDK must too.
+PRIMARY_QUOTED_ID = Id("0e" * 32)
+PRIMARY_QUOTED_BOOK = Id("0f" * 32)
+
+
+def _primary_quoted_row() -> dict:
+    row = _row(PRIMARY_QUOTED_ID, PRIMARY_QUOTED_BOOK, instant_pro=True)
+    row["base"] = {**row["base"], "symbol": "ipBTC", "asset": Id("09" * 32)}
+    row["quote"] = {**row["quote"], "asset": Id(PRIMARY_POOL["collateral_asset_id"])}
+    return row
+
+
+def _session_client(client: O2Client, monkeypatch) -> dict[str, AsyncMock]:
+    account = type("Account", (), {"exists": True, "trade_account_id": TRADE_ACCOUNT, "nonce": 5})()
+
+    async def fake_create_session(_owner: str, request: dict):
+        return type(
+            "SessionResp",
+            (),
+            {
+                "session_id": AddressIdentity("0x" + "aa" * 32),
+                "trade_account_id": TRADE_ACCOUNT,
+                "contract_ids": request["contract_ids"],
+                "session_expiry": "9999999999",
+            },
+        )()
+
+    mocks = {
+        "get_account": AsyncMock(return_value=account),
+        "create_session": AsyncMock(side_effect=fake_create_session),
+        "get_orders": AsyncMock(),
+        "submit_actions": AsyncMock(),
+    }
+    for name, mock in mocks.items():
+        monkeypatch.setattr(client.api, name, mock)
+    return mocks
+
+
+def _assert_no_side_effects(mocks: dict[str, AsyncMock]) -> None:
+    for name, mock in mocks.items():
+        assert not mock.await_count, f"{name} was called on a rejected market"
+
+
+@pytest.mark.parametrize("as_object", [False, True], ids=["symbol", "market_object"])
+async def test_pro_session_accepts_pro_market_symbol_or_object(ipro_client, monkeypatch, as_object):
+    mocks = _session_client(ipro_client, monkeypatch)
+    market = await ipro_client.get_market(PAIR) if as_object else PAIR
+    session = await ipro_client.create_session(ipro_client.generate_wallet(), [market])
+    assert session.contract_ids == [IPRO_BOOK]
+    (_, request), _ = mocks["create_session"].await_args
+    assert request["contract_ids"] == [IPRO_BOOK]
+
+
+@pytest.mark.parametrize(
+    "market",
+    [REGULAR, MARKET_ID, CANONICAL_BOOK],
+    ids=["regular_market_object", "regular_market_id", "regular_contract_id"],
+)
+async def test_pro_session_rejects_regular_market_without_side_effects(
+    ipro_client, monkeypatch, market
+):
+    mocks = _session_client(ipro_client, monkeypatch)
+    with pytest.raises(O2Error):
+        await ipro_client.create_session(ipro_client.generate_wallet(), [PAIR, market])
+    _assert_no_side_effects(mocks)
+
+
+async def test_pro_session_rejects_regular_symbol(ipro_client, monkeypatch):
+    # The Pro catalog has no fUNI/fUSDC row, so the regular symbol is unknown.
+    mocks = _session_client(ipro_client, monkeypatch)
+    with pytest.raises(O2Error, match="Market not found: fUNI/fUSDC"):
+        await ipro_client.create_session(ipro_client.generate_wallet(), ["fUNI/fUSDC"])
+    _assert_no_side_effects(mocks)
+
+
+async def test_pro_session_rejects_forged_instant_pro_flag(ipro_client, monkeypatch):
+    # Setting instant_pro on a regular market object does not get it past the
+    # catalog: the book is not listed there.
+    mocks = _session_client(ipro_client, monkeypatch)
+    forged = Market.from_dict(_row(MARKET_ID, CANONICAL_BOOK, instant_pro=True))
+    with pytest.raises(O2Error, match="Trading market unavailable"):
+        await ipro_client.create_session(ipro_client.generate_wallet(), [forged])
+    _assert_no_side_effects(mocks)
+
+
+@pytest.fixture
+async def ipro_client_with_primary_quoted(monkeypatch):
+    catalog = {**IPRO, "markets": [*IPRO["markets"], _primary_quoted_row()]}
+
+    async def request(method, path, *, params=None):
+        assert (method, path, params) == ("GET", "/v1/markets", IPRO_QUERY)
+        return catalog
+
+    async with O2Client(instant_pro_markets=True) as client:
+        monkeypatch.setattr(client.api, "_request", AsyncMock(side_effect=request))
+        yield client
+
+
+@pytest.mark.parametrize("as_object", [False, True], ids=["symbol", "market_object"])
+async def test_pro_session_rejects_book_quoted_in_primary_pool(
+    ipro_client_with_primary_quoted, monkeypatch, as_object
+):
+    client = ipro_client_with_primary_quoted
+    mocks = _session_client(client, monkeypatch)
+    market = await client.get_market("ipBTC/USDC") if as_object else "ipBTC/USDC"
+    with pytest.raises(O2Error, match="not a Turbo Instant Pro market"):
+        await client.create_session(client.generate_wallet(), [market])
+    _assert_no_side_effects(mocks)
+
+
+async def test_pro_session_rejects_when_no_instant_pro_pool_is_listed(monkeypatch):
+    catalog = {**IPRO, "margin_pools": [PRIMARY_POOL]}
+
+    async def request(method, path, *, params=None):
+        return catalog
+
+    async with O2Client(instant_pro_markets=True) as client:
+        monkeypatch.setattr(client.api, "_request", AsyncMock(side_effect=request))
+        mocks = _session_client(client, monkeypatch)
+        with pytest.raises(O2Error, match="not a Turbo Instant Pro market"):
+            await client.create_session(client.generate_wallet(), [PAIR])
+        _assert_no_side_effects(mocks)
+
+
+async def test_default_client_rejects_pro_market_object(monkeypatch):
+    pro = Market.from_dict(_row(IPRO_MARKET_ID, IPRO_BOOK, instant_pro=True))
+    async with O2Client() as client:
+        monkeypatch.setattr(client.api, "_request", AsyncMock(side_effect=_catalog_request))
+        mocks = _session_client(client, monkeypatch)
+        with pytest.raises(O2Error, match="Trading market unavailable"):
+            await client.create_session(client.generate_wallet(), [pro])
+        _assert_no_side_effects(mocks)
+
+
+def _session() -> SessionInfo:
+    return SessionInfo(
+        session_id=AddressIdentity("0x" + "aa" * 32),
+        trade_account_id=TRADE_ACCOUNT,
+        contract_ids=[IPRO_BOOK],
+        session_expiry="9999999999",
+        session_private_key=bytes.fromhex("01" * 32),
+        owner_address="0x" + "22" * 32,
+        nonce=1,
+    )
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda c, m, s: c.create_order(m, OrderSide.BUY, "1", "1", session=s),
+        lambda c, m, s: c.cancel_order("0x" + "33" * 32, market=m, session=s),
+        lambda c, m, s: c.cancel_order("0x" + "33" * 32, market_id=m.market_id, session=s),
+        lambda c, m, s: c.cancel_all_orders(m, session=s),
+        lambda c, m, s: c.settle_balance(m, session=s),
+        lambda c, m, s: c.batch_actions([c.actions_for(m).settle_balance().build()], session=s),
+        lambda c, m, s: c.batch_actions(
+            [MarketActions(market_id=m.market_id, actions=[])], session=s
+        ),
+    ],
+    ids=[
+        "create_order",
+        "cancel_order",
+        "cancel_order_by_id",
+        "cancel_all_orders",
+        "settle_balance",
+        "batch_actions_group",
+        "batch_actions_raw",
+    ],
+)
+@pytest.mark.parametrize("bad", ["regular", "primary_quoted"])
+async def test_pro_trading_methods_reject_non_pro_market_objects(
+    ipro_client_with_primary_quoted, monkeypatch, call, bad
+):
+    client = ipro_client_with_primary_quoted
+    mocks = _session_client(client, monkeypatch)
+    market = REGULAR if bad == "regular" else await client.get_market("ipBTC/USDC")
+    with pytest.raises(O2Error):
+        await call(client, market, _session())
+    _assert_no_side_effects(mocks)
