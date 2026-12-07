@@ -1,4 +1,10 @@
 # Changelog
+## 0.5.1 (2026-12-07)
+
+### Fixes
+
+- Use the faucet.o2.app hostname for testnet token mints.
+
 ## 0.5.0 (2026-11-18)
 
 ### Breaking Changes
