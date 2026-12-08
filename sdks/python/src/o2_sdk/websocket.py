@@ -532,7 +532,10 @@ class O2WebSocket:
         """
         queue = self._register_queue("lifecycle")
         try:
-            while self._should_run:
+            # Keep reading after shutdown while events are still queued: a
+            # consumer that was busy with the previous event when the
+            # connection closed must still get the CLOSED event.
+            while self._should_run or not queue.empty():
                 # Lifecycle uses raw queue.get() (not _wait_for_message)
                 # because it must receive the terminal CLOSED event before
                 # exiting.  The CLOSED event is pushed to the queue before
