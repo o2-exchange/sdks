@@ -278,8 +278,9 @@ async def test_ensure_parallel_session_upgrades_then_recreates(
     monkeypatch.setattr(client, "probe_parallel_support", fake_probe)
     monkeypatch.setattr(client, "upgrade_account", fake_upgrade)
 
-    await client.ensure_parallel_session(FakeOwner(), ["FUEL/USDC"])
+    await client.ensure_parallel_session(FakeOwner(), ["FUEL/USDC"], gas_limit=3_500_000)
     assert len(created) == 2
+    assert [request["gas_limit"] for request in created] == [3_500_000, 3_500_000]
     assert upgrades == [1]  # upgraded after the first session, before the second
 
 

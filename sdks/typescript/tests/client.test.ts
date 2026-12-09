@@ -141,7 +141,13 @@ describe("O2Client sign paths", () => {
   for (const makeSigner of [withSyncSigner, withAsyncSigner]) {
     describe(makeSigner.name, () => {
       describe("O2Client nonce sourcing", () => {
-        it("createSession fetches nonce by tradeAccountId when owner lookup omits trade_account", async () => {
+        it.each([
+          { options: 1, expectedGasLimit: undefined },
+          { options: { expiryDays: 1, gasLimit: 3_500_000n }, expectedGasLimit: "3500000" },
+        ])("createSession sources the account nonce and forwards $expectedGasLimit", async ({
+          options,
+          expectedGasLimit,
+        }) => {
           const client = new O2Client({ network: Network.TESTNET });
           const { signer, personalSign } = makeSigner();
 
@@ -169,7 +175,7 @@ describe("O2Client sign paths", () => {
             .spyOn(client.api, "createSession")
             .mockResolvedValue({} as Awaited<ReturnType<typeof client.api.createSession>>);
 
-          const session = await client.createSession(signer, [MARKET], 1);
+          const session = await client.createSession(signer, [MARKET], options);
 
           expect(getAccountSpy).toHaveBeenNthCalledWith(1, { owner: OWNER });
           expect(getAccountSpy).toHaveBeenNthCalledWith(2, { tradeAccountId: TRADE_ACCOUNT_ID });
@@ -182,6 +188,7 @@ describe("O2Client sign paths", () => {
             }),
           );
           expect(personalSign).toHaveBeenCalledTimes(1);
+          expect(createSessionSpy.mock.calls[0][1].gas_limit).toBe(expectedGasLimit);
           expect(decodeNonceFromSigningBytes(personalSign.mock.calls[0][0])).toBe(42n);
           expect(session.nonce).toBe(43n);
         });

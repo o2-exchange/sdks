@@ -19,6 +19,14 @@ pub struct O2Api {
     config: NetworkConfig,
 }
 
+#[derive(serde::Serialize)]
+struct SessionRequestBody<'a> {
+    #[serde(flatten)]
+    request: &'a SessionRequest,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gas_limit: Option<String>,
+}
+
 impl O2Api {
     /// Create a new API client with the given network configuration.
     pub fn new(config: NetworkConfig) -> Self {
@@ -491,6 +499,20 @@ impl O2Api {
         owner_id: &str,
         request: &SessionRequest,
     ) -> Result<SessionResponse, O2Error> {
+        self.create_session_with_gas_limit(owner_id, request, None)
+            .await
+    }
+
+    /// Submit a signed session request with an optional exact script gas limit.
+    ///
+    /// On a confirmed out-of-gas revert, reuse the request with a higher limit
+    /// while its nonce and expiry are still valid.
+    pub async fn create_session_with_gas_limit(
+        &self,
+        owner_id: &str,
+        request: &SessionRequest,
+        gas_limit: Option<u64>,
+    ) -> Result<SessionResponse, O2Error> {
         debug!(
             "api.create_session owner_id={} contract_id={} nonce={} expiry={}",
             owner_id, request.contract_id, request.nonce, request.expiry
@@ -501,7 +523,10 @@ impl O2Api {
             .put(&url)
             .header("Content-Type", "application/json")
             .header("O2-Owner-Id", owner_id)
-            .json(request)
+            .json(&SessionRequestBody {
+                request,
+                gas_limit: gas_limit.map(|limit| limit.to_string()),
+            })
             .send()
             .await?;
         self.parse_response(resp).await
@@ -801,5 +826,37 @@ impl O2Api {
             .send()
             .await?;
         self.parse_response(resp).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_request_serializes_an_optional_gas_limit_as_a_decimal_string() {
+        let request = SessionRequest {
+            contract_id: TradeAccountId::new(format!("0x{}", "11".repeat(32))),
+            session_id: Identity::Address(format!("0x{}", "22".repeat(32))),
+            signature: Signature::Secp256k1(format!("0x{}", "33".repeat(64))),
+            contract_ids: vec![ContractId::new(format!("0x{}", "44".repeat(32)))],
+            nonce: "42".into(),
+            expiry: "1893456000".into(),
+        };
+        let mut expected = serde_json::to_value(&request).unwrap();
+        let default = serde_json::to_value(SessionRequestBody {
+            request: &request,
+            gas_limit: None,
+        })
+        .unwrap();
+        assert_eq!(default, expected);
+
+        expected["gas_limit"] = json!("3500000");
+        let overridden = serde_json::to_value(SessionRequestBody {
+            request: &request,
+            gas_limit: Some("3500000".into()),
+        })
+        .unwrap();
+        assert_eq!(overridden, expected);
     }
 }

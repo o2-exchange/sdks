@@ -472,7 +472,10 @@ async def test_batch_actions_requires_session():
 
 
 @pytest.mark.asyncio
-async def test_create_session_accepts_market_model(monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.parametrize("gas_limit", [None, 3_500_000])
+async def test_create_session_accepts_market_model(
+    monkeypatch: pytest.MonkeyPatch, gas_limit: int | None
+):
     client = O2Client()
     market = _test_market()
     owner = client.generate_wallet()
@@ -498,14 +501,20 @@ async def test_create_session_accepts_market_model(monkeypatch: pytest.MonkeyPat
         },
     )()
 
-    async def fake_create_session(_owner_id: str, _request: dict):
+    async def fake_create_session(_owner_id: str, request: dict):
+        if gas_limit is None:
+            assert "gas_limit" not in request
+        else:
+            assert request["gas_limit"] == "3500000"
         return session_resp
 
     monkeypatch.setattr(client.api, "get_account", fake_get_account)
     monkeypatch.setattr(client.api, "create_session", fake_create_session)
     monkeypatch.setattr("o2_sdk.client.build_session_signing_bytes", lambda **_kwargs: b"x")
 
-    session = await client.create_session(owner=owner, markets=[market], expiry_days=1)
+    session = await client.create_session(
+        owner=owner, markets=[market], expiry_days=1, gas_limit=gas_limit
+    )
     assert session.trade_account_id == session_resp.trade_account_id
     assert session.contract_ids[0] == market.contract_id
 

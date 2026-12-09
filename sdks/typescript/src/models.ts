@@ -577,6 +577,8 @@ export interface SessionRequest {
   nonce: string;
   /** Expiry timestamp (Unix seconds as string). */
   expiry: string;
+  /** Exact script gas limit as a decimal string. */
+  gas_limit?: string;
 }
 
 /**
