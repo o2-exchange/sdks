@@ -11,7 +11,7 @@ import type {
 } from "ccxt";
 import { Exchange, Precise } from "ccxt";
 import type { MarketActionGroup, Numeric } from "../actions.js";
-import { O2Client } from "../client.js";
+import { type CreateSessionOptions, O2Client } from "../client.js";
 import type { Network } from "../config.js";
 import type { Signer } from "../crypto.js";
 import { OnChainRevertError, parseApiError } from "../errors.js";
@@ -461,10 +461,12 @@ export class O2CCXT extends Exchange {
   }
 
   /** Explicit O2 session creation extension. Never called automatically. */
-  async createSession(markets: MarketRef[], expiryDays = 30, signer = this.requireSigner()) {
-    const session = await this.submit(() =>
-      this.o2Client.createSession(signer, markets, expiryDays),
-    );
+  async createSession(
+    markets: MarketRef[],
+    options: number | CreateSessionOptions = 30,
+    signer = this.requireSigner(),
+  ) {
+    const session = await this.submit(() => this.o2Client.createSession(signer, markets, options));
     this.configuredTradeAccountId = session.tradeAccountId;
     return session;
   }

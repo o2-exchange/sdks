@@ -493,6 +493,8 @@ class O2CCXT(ccxt.Exchange):
         signer: Signer | None = None,
         nonce_strategy: str = "sequential",
         nonce_session_id: int = 0,
+        *,
+        gas_limit: int | None = None,
     ) -> SessionInfo:
         owner = signer or self._require_signer()
         session = await self._submit(
@@ -502,6 +504,7 @@ class O2CCXT(ccxt.Exchange):
                 expiry_days,
                 nonce_strategy,
                 nonce_session_id,
+                gas_limit=gas_limit,
             )
         )
         self._trade_account_id = session.trade_account_id

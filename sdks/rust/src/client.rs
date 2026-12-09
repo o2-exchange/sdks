@@ -682,6 +682,18 @@ impl O2Client {
         market_names: &[S],
         ttl: Duration,
     ) -> Result<Session, O2Error> {
+        self.create_session_with_gas_limit(owner, market_names, ttl, None)
+            .await
+    }
+
+    /// Create a trading session with a relative TTL and an optional exact script gas limit.
+    pub async fn create_session_with_gas_limit<W: SignableWallet, S: AsRef<str>>(
+        &mut self,
+        owner: &W,
+        market_names: &[S],
+        ttl: Duration,
+        gas_limit: Option<u64>,
+    ) -> Result<Session, O2Error> {
         let ttl_secs = ttl.as_secs();
         if ttl_secs == 0 {
             return Err(O2Error::InvalidSession(
@@ -697,7 +709,8 @@ impl O2Client {
             .checked_add(ttl_secs)
             .ok_or_else(|| O2Error::InvalidSession("Session TTL overflow".into()))?;
 
-        self.create_session_until(owner, market_names, expiry).await
+        self.create_session_until_with_gas_limit(owner, market_names, expiry, gas_limit)
+            .await
     }
 
     /// Create a trading session that expires at an absolute UNIX timestamp.
@@ -708,6 +721,18 @@ impl O2Client {
         owner: &W,
         market_names: &[S],
         expiry_unix_secs: u64,
+    ) -> Result<Session, O2Error> {
+        self.create_session_until_with_gas_limit(owner, market_names, expiry_unix_secs, None)
+            .await
+    }
+
+    /// Create a session with an absolute expiration and an optional exact script gas limit.
+    pub async fn create_session_until_with_gas_limit<W: SignableWallet, S: AsRef<str>>(
+        &mut self,
+        owner: &W,
+        market_names: &[S],
+        expiry_unix_secs: u64,
+        gas_limit: Option<u64>,
     ) -> Result<Session, O2Error> {
         debug!(
             "client.create_session_until markets={} expiry_unix_secs={}",
@@ -765,7 +790,9 @@ impl O2Client {
             expiry: expiry_unix_secs.to_string(),
         };
 
-        let _resp = self.api.create_session(&owner_hex, &request).await?;
+        self.api
+            .create_session_with_gas_limit(&owner_hex, &request, gas_limit)
+            .await?;
 
         Ok(Session {
             owner_address: *owner.b256_address(),

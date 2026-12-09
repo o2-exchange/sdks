@@ -489,6 +489,7 @@ class O2Client:
         expiry_days: int = 30,
         nonce_session_id: int = 0,
         auto_upgrade: bool = True,
+        gas_limit: int | None = None,
     ) -> SessionInfo:
         """Open a parallel-nonce session, proving the account can actually use it.
 
@@ -504,6 +505,7 @@ class O2Client:
         legacy account as V3, so the upgrade must be driven by the probe.
         Pass ``auto_upgrade=False`` to raise instead of submitting the upgrade
         transaction (e.g. when the owner key is not authorized to upgrade).
+        Set ``gas_limit`` to use an exact script gas limit for each signup.
         """
         if not markets:
             raise O2Error(message="ensure_parallel_session needs at least one market to probe")
@@ -513,6 +515,7 @@ class O2Client:
             expiry_days=expiry_days,
             nonce_strategy="parallel",
             nonce_session_id=nonce_session_id,
+            gas_limit=gas_limit,
         )
         probe_market = markets[0]
         if await self.probe_parallel_support(session, probe_market):
@@ -539,6 +542,7 @@ class O2Client:
             expiry_days=expiry_days,
             nonce_strategy="parallel",
             nonce_session_id=nonce_session_id,
+            gas_limit=gas_limit,
         )
         if not await self.probe_parallel_support(session, probe_market):
             # Which of the two this is matters to whoever gets paged: an upgrade
@@ -660,6 +664,8 @@ class O2Client:
         expiry_days: int = 30,
         nonce_strategy: str = "sequential",
         nonce_session_id: int = 0,
+        *,
+        gas_limit: int | None = None,
     ) -> SessionInfo:
         """Create a trading session.
 
@@ -677,6 +683,8 @@ class O2Client:
                 upgrades the account when needed.
             nonce_session_id: Parallel-nonce lane (0..4) this session owns. Use
                 distinct lanes for clients sharing one key (e.g. bot=0, rebalancer=1).
+            gas_limit: Exact script gas limit for the signup transaction.
+                Defaults to the API's calculated budget.
         """
         # Validate before anything reaches the network. Registering a session is
         # destructive: it consumes the owner's sequential nonce and invalidates
@@ -745,6 +753,8 @@ class O2Client:
             "nonce": str(nonce),
             "expiry": str(expiry),
         }
+        if gas_limit is not None:
+            session_request["gas_limit"] = str(gas_limit)
 
         resp = await self.api.create_session(owner.b256_address, session_request)
 

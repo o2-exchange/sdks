@@ -208,6 +208,8 @@ interface ResolvedMarketActions {
 export interface CreateSessionOptions {
   /** Session expiry in days. Defaults to 30. */
   expiryDays?: number;
+  /** Exact script gas limit for the signup transaction, as a bigint or decimal string. */
+  gasLimit?: bigint | string;
   /**
    * Also scope the session to this deployment's margin contracts, so the
    * session can open and trade a Turbo account.
@@ -441,7 +443,7 @@ export class O2Client {
    *
    * @param wallet - The owner wallet.
    * @param markets - Market pairs or Market objects to authorize.
-   * @param expiryDays - Session expiry in days (default: 30).
+   * @param options - Session expiry in days or options for the signup.
    */
   async createSession(
     wallet: Signer,
@@ -538,6 +540,7 @@ export class O2Client {
       contract_ids: contractIds,
       nonce: nonce.toString(),
       expiry: expiry.toString(),
+      gas_limit: opts.gasLimit?.toString(),
     });
 
     const session: SessionState = {
