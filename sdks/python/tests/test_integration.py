@@ -1500,11 +1500,15 @@ async def test_sequential_withdraw_to_address_and_contract_id():
     """Tries a withdrawal on the live testnet environment."""
     client = O2Client(network=Network.TESTNET)
     try:
-        wallet = _load_or_create_wallet(client, "parallel_test_tn")
+        # Balance indexing can precede owner nonce indexing. Keep both withdrawals
+        # off the owner used for parallel session creation in the next test.
+        wallet = _load_or_create_wallet(client, "withdraw_sender_tn")
         account = await client.api.get_account(owner=wallet.b256_address)
         if account.trade_account_id is None:
             created = await client.api.create_account(wallet.b256_address)
-            account = await client.api.get_account(trade_account_id=created.trade_account_id)
+            account = await _wait_for_indexed_account(
+                client.api, trade_account_id=created.trade_account_id, require_trade_account=True
+            )
         assert account.trade_account_id is not None
 
         recipient_wallet = _load_or_create_wallet(client, "withdraw_recipient_tn")
