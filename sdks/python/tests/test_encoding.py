@@ -355,7 +355,12 @@ class TestActionToCall:
     @pytest.mark.parametrize("kind", ["CreateOrder", "CreateSharedOrder"])
     @pytest.mark.parametrize("side", ["Buy", "Sell"])
     def test_order_quote_u64_bounds(self, kind, side):
-        order = {"side": side, "price": "1000000000", "quantity": str(GAS_MAX), "order_type": "Spot"}
+        order = {
+            "side": side,
+            "price": "1000000000",
+            "quantity": str(GAS_MAX),
+            "order_type": "Spot",
+        }
         assert action_to_call({kind: order}, self.MARKET_INFO)["amount"] == GAS_MAX
         order.update(price="2000000000", quantity=str(1 << 63))
         with pytest.raises(ValueError, match="quote exceeds u64"):
