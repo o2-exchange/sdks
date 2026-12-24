@@ -23,6 +23,7 @@
  * @module
  */
 
+import { checkedU64 } from "../amounts.js";
 import type { ContractCall } from "../encoding.js";
 import { concat, functionSelector, GAS_MAX, hexToBytes, u64BE } from "../encoding.js";
 import type { Identity } from "../models.js";
@@ -144,7 +145,7 @@ export function marginActionToCall(action: MarginAction, wiring: MarginWiring): 
   ): ContractCall => ({
     contractId,
     functionSelector: functionSelector(name),
-    amount: coins.amount,
+    amount: checkedU64(coins.amount, "Payment"),
     assetId: coins.assetId,
     gas: GAS_MAX,
     callData,

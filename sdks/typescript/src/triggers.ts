@@ -16,6 +16,7 @@
  * @module
  */
 
+import { checkedOrderQuote } from "./amounts.js";
 import type { MarketSelection, Numeric, OrderType, Side } from "./models.js";
 
 /** What a trigger becomes once it fires. */
@@ -135,9 +136,8 @@ export function triggerLockAmount(
   const quantity = BigInt(args.quantity.Quantity.quantity);
   const isBuy = args.side.toLowerCase() === "buy";
   // A buy escrows quote — what it will pay. A sell escrows the base itself.
-  const amount = isBuy
-    ? (quantity * triggerLockPrice(args)) / 10n ** BigInt(baseDecimals)
-    : quantity;
+  const quote = checkedOrderQuote(triggerLockPrice(args), quantity, baseDecimals);
+  const amount = isBuy ? quote : quantity;
   return { amount, side: args.side };
 }
 

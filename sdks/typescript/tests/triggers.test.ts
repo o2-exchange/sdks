@@ -128,6 +128,19 @@ describe("create_trigger_order", () => {
 });
 
 describe("create_trigger_orders (OCO pair)", () => {
+  it("checks the second quote even when only the first leg forwards coins", () => {
+    const first = triggerLeg({
+      side: "buy",
+      triggerPrice: 2_000_000_000n,
+      kind: stopMarket,
+      quantity: triggerQuantity(1n),
+    });
+    const second = { ...first, quantity: triggerQuantity(1n << 63n) };
+    expect(() => actionToCall({ CreateTriggerOrders: { first, second } }, market)).toThrow(
+      /quote outside u64/,
+    );
+  });
+
   it("encodes both legs then the optional expected quantity", () => {
     const first = triggerLeg({
       side: "sell",
@@ -156,6 +169,34 @@ describe("create_order_with_triggers", () => {
       kind,
       quantity: triggerFromParent(PARENT_ORDER_PLACEHOLDER),
     });
+
+  it("rejects overflowing standalone and attached buy payments", () => {
+    const price = 2_000_000_000n;
+    const quantity = 1n << 63n;
+    const args = triggerLeg({
+      side: "buy",
+      triggerPrice: price,
+      kind: stopLimit(price),
+      quantity: triggerQuantity(quantity),
+    });
+    expect(() => actionToCall({ CreateTriggerOrder: { args } }, market)).toThrow(
+      /quote outside u64/,
+    );
+    expect(() =>
+      actionToCall(
+        {
+          CreateOrderWithTriggers: {
+            side: "buy",
+            price: price.toString(),
+            quantity: quantity.toString(),
+            order_type: "Spot",
+            trigger_1: attached(stopLimit(2600n)),
+          },
+        },
+        market,
+      ),
+    ).toThrow(/quote outside u64/);
+  });
 
   it("encodes OrderArgs + one trigger + Option::None", () => {
     const call = actionToCall(
