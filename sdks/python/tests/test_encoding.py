@@ -352,6 +352,20 @@ class TestActionToCall:
         "accounts_registry_id": "0x" + "33" * 32,
     }
 
+    @pytest.mark.parametrize("kind", ["CreateOrder", "CreateSharedOrder"])
+    @pytest.mark.parametrize("side", ["Buy", "Sell"])
+    def test_order_quote_u64_bounds(self, kind, side):
+        order = {"side": side, "price": "1000000000", "quantity": str(GAS_MAX), "order_type": "Spot"}
+        assert action_to_call({kind: order}, self.MARKET_INFO)["amount"] == GAS_MAX
+        order.update(price="2000000000", quantity=str(1 << 63))
+        with pytest.raises(ValueError, match="quote exceeds u64"):
+            action_to_call({kind: order}, self.MARKET_INFO)
+
+    @pytest.mark.parametrize("value", [-1, 1 << 64])
+    def test_reject_invalid_u64(self, value):
+        with pytest.raises(ValueError, match="u64"):
+            u64_be(value)
+
     def test_create_order_buy(self):
         action = {
             "CreateOrder": {
