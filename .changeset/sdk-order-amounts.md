@@ -9,5 +9,6 @@ Validate order amounts before encoding and reject quotes that exceed the support
 Rust callers of `encoding::create_order_to_call` must now handle
 `Result<CallArg, O2Error>` instead of receiving `CallArg` directly.
 
-The TypeScript adapter accepts both CCXT withdrawal parameter formats and maps
+The TypeScript adapter accepts both CCXT withdrawal parameter formats.
+The Python and TypeScript adapters map
 `InsufficientBalance` to CCXT `InsufficientFunds`.

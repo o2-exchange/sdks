@@ -25,6 +25,7 @@ from ccxt.base.errors import (
 
 from o2_sdk.errors import (
     AccountNotFound,
+    InsufficientBalance,
     InvalidAmount,
     InvalidOrderParams,
     InvalidSession,
@@ -102,6 +103,8 @@ def _is_network_failure(error: object) -> bool:
 
 
 def _has_insufficient_funds(error: O2Error) -> bool:
+    if isinstance(error, InsufficientBalance):
+        return True
     text = (
         f"{getattr(error, 'reason', '') or ''} "
         f"{getattr(error, 'raw_reason', '') or ''} {error.message}"

@@ -206,6 +206,12 @@ class TooManyActions(O2Error):
     pass
 
 
+class InsufficientBalance(O2Error):
+    """7005: Insufficient trading account balance."""
+
+    pass
+
+
 # Block/Events errors (8xxx)
 class BlockNotFound(O2Error):
     """8000: Block not found."""
@@ -269,6 +275,7 @@ ERROR_CODE_MAP: dict[int, type[O2Error]] = {
     7002: InvalidPagination,
     7003: NoActionsProvided,
     7004: TooManyActions,
+    7005: InsufficientBalance,
     8000: BlockNotFound,
     8001: EventsNotFound,
 }
