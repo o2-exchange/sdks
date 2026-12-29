@@ -278,6 +278,7 @@ await client.withdraw(owner=owner, asset="fUSDC", amount=10.0)
 | 4001 | InvalidSession | Create new session |
 | 4002 | AccountNotFound | Call setup_account() |
 | 7004 | TooManyActions | Max 5 actions per request |
+| 7005 | InsufficientBalance | Insufficient trading account balance |
 
 ```python
 from o2_sdk import O2Error, InvalidSignature, RateLimitExceeded

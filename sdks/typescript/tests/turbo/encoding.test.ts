@@ -188,6 +188,10 @@ describe("margin call derivation — targets", () => {
 });
 
 describe("margin call derivation — forwarded coins", () => {
+  it("rejects out-of-range payments before encoding", () => {
+    expect(() => marginActionToCall(repayAction(ASSET, GAS + 1n), wiring)).toThrow(/u64/);
+  });
+
   it("forwards collateral on ReturnQuote, and nothing on the netting repays", () => {
     const ret = marginActionToCall(returnQuoteAction(700n), wiring);
     expect(ret.amount).toBe(700n);

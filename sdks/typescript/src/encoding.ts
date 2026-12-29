@@ -12,6 +12,7 @@
  * - Action signing bytes (session/actions)
  */
 
+import { baseScale, checkedOrderQuote, checkedU64, U64_MAX } from "./amounts.js";
 import type { ParentOrderRef, TriggerOrderArgs } from "./triggers.js";
 import {
   triggerKindDiscriminant,
@@ -24,7 +25,10 @@ import {
 /** Encode a number or bigint as 8 bytes big-endian (u64). */
 export function u64BE(value: number | bigint): Uint8Array {
   const buf = new Uint8Array(8);
-  const v = BigInt(value);
+  if (typeof value === "number" && !Number.isSafeInteger(value)) {
+    throw new RangeError("Expected a safe integer or bigint for u64");
+  }
+  const v = checkedU64(BigInt(value), "Value");
   const view = new DataView(buf.buffer);
   view.setBigUint64(0, v, false);
   return buf;
@@ -198,7 +202,7 @@ export function buildWithdrawSigningBytes(
 // ── Action Signing Bytes ────────────────────────────────────────────
 
 /** Gas value: u64::MAX */
-export const GAS_MAX = 18446744073709551615n;
+export const GAS_MAX = U64_MAX;
 
 export interface ContractCall {
   contractId: Uint8Array; // 32 bytes
@@ -403,7 +407,7 @@ export function actionToCall(
     const data = shared ? action.CreateSharedOrder : action.CreateOrder;
     const price = BigInt(data.price);
     const quantity = BigInt(data.quantity);
-    const baseDecimals = market.base.decimals;
+    const quote = checkedOrderQuote(price, quantity, market.base.decimals);
     let otVariant: OrderTypeVariant;
     if (shared) {
       const sharedType = action.CreateSharedOrder.order_type ?? "PostOnly";
@@ -420,7 +424,7 @@ export function actionToCall(
     let assetId: Uint8Array;
 
     if (data.side.toLowerCase() === "buy") {
-      amount = (price * quantity) / BigInt(10 ** baseDecimals);
+      amount = quote;
       assetId = hexToBytes(market.quote.asset);
     } else {
       amount = quantity;
@@ -442,13 +446,12 @@ export function actionToCall(
     const orderId = hexToBytes(data.source_order_id);
     const quantity = BigInt(data.max_base_quantity);
     const fills = BigInt(data.max_fills);
-    const maxU64 = (1n << 64n) - 1n;
     if (
       orderId.length !== 32 ||
       quantity <= 0n ||
-      quantity > maxU64 ||
+      quantity > U64_MAX ||
       fills <= 0n ||
-      fills > maxU64
+      fills > U64_MAX
     ) {
       throw new Error("Invalid Turbo execution bounds or source order ID");
     }
@@ -504,6 +507,8 @@ export function actionToCall(
 
   if ("CreateTriggerOrders" in action) {
     const { first, second, parent } = action.CreateTriggerOrders;
+    // Validate both lock amounts even though only the first is forwarded.
+    triggerLockAmount(second, market.base.decimals);
     // The chain escrows FIRST's lock to cover BOTH legs, which is why the
     // pair has to be ordered by lock size before it gets here.
     return {
@@ -525,12 +530,13 @@ export function actionToCall(
     const quantity = BigInt(data.quantity);
     const otVariant = parseOrderTypeJSON(data.order_type);
     const isBuy = data.side.toLowerCase() === "buy";
+    const quote = checkedOrderQuote(price, quantity, market.base.decimals);
     // The spot leg escrows exactly what a plain CreateOrder would; the
     // trigger legs inherit from it and add nothing.
     return {
       contractId: contractIdBytes,
       functionSelector: functionSelector("create_order_with_triggers"),
-      amount: isBuy ? (price * quantity) / BigInt(10 ** market.base.decimals) : quantity,
+      amount: isBuy ? quote : quantity,
       assetId: hexToBytes(isBuy ? market.quote.asset : market.base.asset),
       gas: GAS_MAX,
       callData: concat([
@@ -676,7 +682,7 @@ export function validateFractionalPrice(
   quantity: bigint,
   baseDecimals: number,
 ): boolean {
-  return (price * quantity) % BigInt(10 ** baseDecimals) === 0n;
+  return (price * quantity) % baseScale(baseDecimals) === 0n;
 }
 
 function gcd(a: bigint, b: bigint): bigint {
@@ -699,7 +705,7 @@ export function adjustQuantityForFractionalPrice(
   baseDecimals: number,
 ): bigint {
   // In the contracts, base quantity and price are expressed with the same amount of decimals
-  const factor = 10n ** BigInt(baseDecimals);
+  const factor = baseScale(baseDecimals);
   const quantum = factor / gcd(price, factor);
   return quantity - (quantity % quantum);
 }
@@ -713,7 +719,7 @@ export function validateMinOrder(
   baseDecimals: number,
   minOrder: bigint,
 ): boolean {
-  return (price * quantity) / BigInt(10 ** baseDecimals) >= minOrder;
+  return checkedOrderQuote(price, quantity, baseDecimals) >= minOrder;
 }
 
 // ── Utilities ───────────────────────────────────────────────────────
@@ -855,7 +861,7 @@ export function adjustQuantityForPrices(
   quantity: bigint,
   baseDecimals: number,
 ): bigint {
-  const factor = 10n ** BigInt(baseDecimals);
+  const factor = baseScale(baseDecimals);
   let quantum = 1n;
   for (const price of prices) {
     if (price <= 0n) continue;

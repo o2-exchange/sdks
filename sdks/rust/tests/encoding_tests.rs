@@ -333,6 +333,52 @@ fn test_build_actions_signing_bytes_single_call() {
 }
 
 #[test]
+fn test_order_quote_u64_bounds() {
+    for side in ["Buy", "Sell"] {
+        let order = |price, quantity, decimals| {
+            create_order_to_call(
+                &[0x11; 32],
+                side,
+                price,
+                quantity,
+                &OrderTypeEncoding::Spot,
+                decimals,
+                &[0x22; 32],
+                &[0x33; 32],
+            )
+        };
+        assert_eq!(order(1_000_000_000, u64::MAX, 9).unwrap().amount, u64::MAX);
+        assert!(matches!(
+            order(2_000_000_000, 1 << 63, 9),
+            Err(o2_sdk::errors::O2Error::InvalidOrderParams(_))
+        ));
+        assert!(order(1, 1, 20).is_err());
+    }
+}
+
+#[test]
+fn test_shared_order_propagates_quote_overflow() {
+    let market = test_market();
+    let action = Action::CreateSharedOrder {
+        side: Side::Buy,
+        price: "2".parse().unwrap(),
+        quantity: "9223372036.854775808".parse().unwrap(),
+    };
+    assert!(matches!(
+        action_to_call(&action, &market, "", None),
+        Err(o2_sdk::errors::O2Error::InvalidOrderParams(message)) if message.contains("quote exceeds u64")
+    ));
+}
+
+#[test]
+fn test_scaling_overflow_returns_error() {
+    let market = test_market();
+    let huge = "79228162514264337593543950335".parse().unwrap();
+    assert!(market.scale_price(&huge).is_err());
+    assert!(market.scale_quantity(&huge).is_err());
+}
+
+#[test]
 fn test_create_order_to_call_buy() {
     let contract_id = [0x11; 32];
     let base_asset = [0x22; 32];
@@ -347,7 +393,8 @@ fn test_create_order_to_call_buy() {
         9, // base_decimals
         &base_asset,
         &quote_asset,
-    );
+    )
+    .unwrap();
 
     // amount for Buy = (price * quantity) / 10^base_decimals
     // = (100_000_000 * 5_000_000_000) / 10^9
@@ -375,7 +422,8 @@ fn test_create_order_to_call_sell() {
         9,
         &base_asset,
         &quote_asset,
-    );
+    )
+    .unwrap();
 
     // amount for Sell = quantity
     assert_eq!(call.amount, 5_000_000_000);
@@ -396,7 +444,8 @@ fn test_shared_order_call_encoding() {
         9,
         &base_asset,
         &quote_asset,
-    );
+    )
+    .unwrap();
     assert_eq!(call.function_selector, function_selector("create_order"));
     assert_eq!(call.amount, 200_000_000);
     assert_eq!(call.asset_id, quote_asset);
@@ -422,7 +471,8 @@ fn test_shared_spot_order_call_encoding() {
             9,
             &base_asset,
             &quote_asset,
-        );
+        )
+        .unwrap();
         assert_eq!(call.function_selector, function_selector("create_order"));
         assert_eq!(call.amount, expected_amount);
         assert_eq!(call.asset_id, expected_asset);

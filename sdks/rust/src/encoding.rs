@@ -213,24 +213,24 @@ pub fn create_order_to_call(
     base_decimals: u32,
     base_asset: &[u8; 32],
     quote_asset: &[u8; 32],
-) -> CallArg {
+) -> Result<CallArg, crate::errors::O2Error> {
+    let (quote, _) = crate::models::Market::checked_order_quote(price, quantity, base_decimals)?;
     let call_data = encode_order_args(price, quantity, order_type);
 
     let (amount, asset_id) = if side == "Buy" {
-        let amt = (price as u128 * quantity as u128) / 10u128.pow(base_decimals);
-        (amt as u64, *quote_asset)
+        (quote, *quote_asset)
     } else {
         (quantity, *base_asset)
     };
 
-    CallArg {
+    Ok(CallArg {
         contract_id: *contract_id,
         function_selector: function_selector("create_order"),
         amount,
         asset_id,
         gas: GAS_MAX,
         call_data: Some(call_data),
-    }
+    })
 }
 
 /// Convert a CancelOrder action to a low-level CallArg.
@@ -336,7 +336,7 @@ pub fn action_to_call(
                 market.base.decimals,
                 &base_asset,
                 &quote_asset,
-            );
+            )?;
 
             let json = serde_json::json!({
                 "CreateOrder": {
@@ -381,7 +381,7 @@ pub fn action_to_call(
                 market.base.decimals,
                 &base_asset,
                 &quote_asset,
-            );
+            )?;
             let mut payload = serde_json::json!({
                 "side": side_str,
                 "price": scaled_price.to_string(),

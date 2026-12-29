@@ -14,6 +14,7 @@ import {
   RateLimitExceeded,
 } from "ccxt";
 import {
+  InsufficientBalance,
   InvalidOrderParams,
   InvalidSession,
   InvalidSignature,
@@ -144,7 +145,10 @@ export function mapO2Error(
   ) {
     return withOriginalError(new InvalidOrder(error.message), error);
   }
-  if (isO2ErrorLike(error) && hasInsufficientFundsReason(error)) {
+  if (
+    isNamedNativeError(error, InsufficientBalance, "InsufficientBalance") ||
+    (isO2ErrorLike(error) && hasInsufficientFundsReason(error))
+  ) {
     return withOriginalError(new InsufficientFunds(error.message), error);
   }
   if (isNamedNativeError(error, OnChainRevertError, "OnChainRevertError")) {

@@ -21,6 +21,7 @@
  * @module
  */
 
+import { checkedOrderQuote } from "../amounts.js";
 import type { ContractCall } from "../encoding.js";
 import { adjustQuantityForPrices, validateFractionalPrice } from "../encoding.js";
 import { O2Error, TurboDiscoveryUnavailable } from "../errors.js";
@@ -1763,7 +1764,7 @@ export class TurboClient {
     const orderType = options.orderType ?? "Spot";
     const fundingPrice = walkPrice(side, scaledPrice, scaleOrderType(orderType, resolved));
     const quoteCostOf = (quantity: bigint): bigint =>
-      (fundingPrice * quantity) / 10n ** BigInt(resolved.base.decimals);
+      checkedOrderQuote(fundingPrice, quantity, resolved.base.decimals);
 
     // ADDING exposure must be fully funded; a REDUCING trade may clamp.
     // A clamped leg behind a full-size opening order is a custody revert

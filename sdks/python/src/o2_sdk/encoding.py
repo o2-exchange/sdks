@@ -20,7 +20,20 @@ GAS_MAX = 18446744073709551615  # u64::MAX
 
 def u64_be(value: int) -> bytes:
     """Encode an integer as 8 bytes big-endian (u64)."""
+    if not 0 <= value <= GAS_MAX:
+        raise ValueError("Value outside u64 range")
     return struct.pack(">Q", value)
+
+
+def _checked_order_quote(price: int, quantity: int, base_decimals: int) -> tuple[int, int]:
+    if not (0 <= price <= GAS_MAX and 0 <= quantity <= GAS_MAX):
+        raise ValueError("Order price or quantity outside u64 range")
+    if not 0 <= base_decimals <= 19:
+        raise ValueError("Base scale outside u64 range")
+    quote, remainder = divmod(price * quantity, 10**base_decimals)
+    if quote > GAS_MAX:
+        raise ValueError("Order quote exceeds u64")
+    return quote, remainder
 
 
 def function_selector(name: str) -> bytes:
@@ -284,8 +297,9 @@ def action_to_call(action: dict, market_info: dict) -> dict:
         side = data["side"]
         base_decimals = market_info["base"]["decimals"]
 
+        quote, _ = _checked_order_quote(price, quantity, base_decimals)
         if side == "Buy":
-            amount = (price * quantity) // (10**base_decimals)
+            amount = quote
             asset_id = bytes.fromhex(market_info["quote"]["asset"][2:])
         else:  # Sell
             amount = quantity

@@ -482,10 +482,18 @@ export class O2CCXT extends Exchange {
     code: string,
     amount: number,
     address: string,
-    tag?: string,
+    tagOrParams?: string | CCXTParams,
     params: CCXTParams = {},
   ): Promise<Transaction> {
-    const signer = (params.signer as Signer | undefined) ?? this.requireSigner();
+    // Support both the legacy tag argument and newer CCXT params.
+    const options = typeof tagOrParams === "object" && tagOrParams !== null ? tagOrParams : params;
+    const tag =
+      typeof tagOrParams === "string"
+        ? tagOrParams
+        : typeof options.tag === "string"
+          ? options.tag
+          : undefined;
+    const signer = (options.signer as Signer | undefined) ?? this.requireSigner();
     const response = await this.submit(() =>
       this.o2Client.withdraw(signer, code, String(amount), address),
     );

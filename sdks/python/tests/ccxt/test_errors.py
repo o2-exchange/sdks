@@ -9,7 +9,7 @@ import ccxt
 import pytest
 
 from o2_sdk.ccxt import O2AmbiguousSubmission, map_o2_error
-from o2_sdk.errors import InvalidSession, O2Error, OnChainRevert, RateLimitExceeded
+from o2_sdk.errors import InvalidSession, O2Error, OnChainRevert, RateLimitExceeded, raise_for_error
 
 FIXTURES = Path(__file__).resolve().parents[4] / "fixtures" / "ccxt"
 
@@ -61,6 +61,18 @@ def test_maps_direct_order_and_balance_rejections() -> None:
     assert isinstance(no_fill, ccxt.InvalidOrder)
     assert isinstance(crossing, ccxt.InvalidOrder)
     assert isinstance(funds, ccxt.InsufficientFunds)
+
+
+def test_maps_balance_error_code_without_relying_on_message() -> None:
+    with pytest.raises(O2Error) as exc:
+        raise_for_error(
+            {"code": 7005, "message": "Transaction would fail: only 1 USDC is available"}
+        )
+
+    error = map_o2_error(exc.value, "private_submission")
+
+    assert isinstance(error, ccxt.InsufficientFunds)
+    assert error.original_error is exc.value
 
 
 def test_private_network_failure_is_ambiguous() -> None:

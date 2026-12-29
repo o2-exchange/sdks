@@ -1257,6 +1257,20 @@ describe("regression: Pranesh's review — market orders and locked base", () =>
     expect(submitted).toHaveLength(0);
   });
 
+  it("rejects a margin draw when only the upper price bound overflows", async () => {
+    const { host, submitted } = makeHost();
+    await expect(
+      new TurboClient(host)
+        .use(CHILD)
+        .long(
+          MARKET,
+          { quantity: 1n << 63n },
+          { price: "1000", orderType: boundedMarket("2000", "900") },
+        ),
+    ).rejects.toThrow(/quote outside u64/);
+    expect(submitted).toHaveLength(0);
+  });
+
   it("funds a bounded BUY at max_price, not the reference price", async () => {
     // `walk_price`: a bounded buy can execute as high as `max_price`, so
     // funding it at the reference underfunds it against preflight and the

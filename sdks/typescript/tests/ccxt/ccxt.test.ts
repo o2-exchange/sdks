@@ -448,5 +448,16 @@ describe("O2CCXT public alpha", () => {
       address: signer.b256Address,
       status: "pending",
     });
+
+    const override = { ...signer, b256Address: `0x${"88".repeat(32)}` };
+    const current = await exchange.withdraw("USDC", 10, signer.b256Address, {
+      signer: override,
+      tag: "123",
+    });
+    expect(withdraw).toHaveBeenLastCalledWith(override, "USDC", "10", signer.b256Address);
+    expect(current.tag).toBe("123");
+    const legacy = await exchange.withdraw("USDC", 10, signer.b256Address, "456", { signer });
+    expect(withdraw).toHaveBeenLastCalledWith(signer, "USDC", "10", signer.b256Address);
+    expect(legacy.tag).toBe("456");
   });
 });

@@ -227,7 +227,7 @@ jobs:
           cache: npm
           cache-dependency-path: sdks/typescript/package-lock.json
       - run: npm ci
-      - run: npm install --no-save --package-lock=false "ccxt@${{ matrix.ccxt }}"
+      - run: npm install --no-save "ccxt@${{ matrix.ccxt }}"
       - run: npm run typecheck
       - run: npx vitest run tests/ccxt/ccxt.test.ts tests/ccxt/ccxt-parsers.test.ts tests/ccxt/ccxt-errors.test.ts
       - name: Smoke test packed CCXT consumer

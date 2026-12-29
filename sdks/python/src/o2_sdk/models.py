@@ -12,6 +12,8 @@ from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal
 
+from .encoding import _checked_order_quote
+
 if TYPE_CHECKING:
     from .nonce import ParallelNonceManager
 
@@ -281,15 +283,14 @@ class Market:
             raise ValueError(f"PricePrecision: price {price} must be a multiple of {price_trunc}")
 
         # FractionalPrice: (price * quantity) % 10^base_decimals must equal 0
-        quote_value = price * quantity
-        if quote_value % (10**base_decimals) != 0:
+        forwarded, remainder = _checked_order_quote(price, quantity, base_decimals)
+        if remainder:
             raise ValueError(
-                f"FractionalPrice: (price * quantity) = {quote_value} "
+                f"FractionalPrice: (price * quantity) = {price * quantity} "
                 f"must be divisible by 10^{base_decimals}"
             )
 
         # min_order: (price * quantity) / 10^base_decimals >= min_order
-        forwarded = quote_value // (10**base_decimals)
         if forwarded < min_order:
             raise ValueError(f"min_order: forwarded amount {forwarded} < min_order {min_order}")
 

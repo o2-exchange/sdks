@@ -119,6 +119,12 @@ class TestMarket:
         # (100000000 * 10000000000) % 10^9 = 0
         m.validate_order(100000000, 10000000000)
 
+    def test_validate_order_quote_overflow(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="quote exceeds u64"):
+            Market.from_dict(self.MARKET_JSON).validate_order(2_000_000_000, 1 << 63)
+
     def test_validate_order_min_order_fail(self):
         m = Market.from_dict(self.MARKET_JSON)
         import pytest

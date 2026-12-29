@@ -891,12 +891,6 @@ impl Market {
             .ok_or_else(|| O2Error::Other(format!("Invalid {field}: 10^{exp} overflows u64")))
     }
 
-    fn checked_pow_u128(exp: u32, field: &str) -> Result<u128, O2Error> {
-        10u128
-            .checked_pow(exp)
-            .ok_or_else(|| O2Error::Other(format!("Invalid {field}: 10^{exp} overflows u128")))
-    }
-
     fn checked_truncate_factor(
         decimals: u32,
         max_precision: u32,
@@ -921,7 +915,12 @@ impl Market {
     pub fn scale_price(&self, human_value: &UnsignedDecimal) -> Result<u64, O2Error> {
         let factor_u64 = Self::checked_pow_u64(self.quote.decimals, "quote.decimals")?;
         let factor = Decimal::from(factor_u64);
-        let scaled_str = (*human_value.inner() * factor).floor().to_string();
+        let scaled_str = human_value
+            .inner()
+            .checked_mul(factor)
+            .ok_or_else(|| O2Error::InvalidOrderParams("Scaled price exceeds u64".into()))?
+            .floor()
+            .to_string();
         let scaled = scaled_str.parse::<u64>().map_err(|e| {
             O2Error::Other(format!(
                 "Failed to scale price '{}' into u64: {e}",
@@ -947,7 +946,12 @@ impl Market {
     pub fn scale_quantity(&self, human_value: &UnsignedDecimal) -> Result<u64, O2Error> {
         let factor_u64 = Self::checked_pow_u64(self.base.decimals, "base.decimals")?;
         let factor = Decimal::from(factor_u64);
-        let scaled_str = (*human_value.inner() * factor).floor().to_string();
+        let scaled_str = human_value
+            .inner()
+            .checked_mul(factor)
+            .ok_or_else(|| O2Error::InvalidOrderParams("Scaled quantity exceeds u64".into()))?
+            .floor()
+            .to_string();
         scaled_str.parse::<u64>().map_err(|e| {
             O2Error::Other(format!(
                 "Failed to scale quantity '{}' into u64: {e}",
@@ -970,8 +974,8 @@ impl Market {
                 "Price cannot be zero when adjusting quantity".into(),
             ));
         }
-        let base_factor = Self::checked_pow_u128(self.base.decimals, "base.decimals")?;
-        let mut a = price as u128; // this will end up being the GCD
+        let base_factor = Self::checked_pow_u64(self.base.decimals, "base.decimals")?;
+        let mut a = price; // this will end up being the GCD
         let mut b = base_factor;
         while b != 0 {
             let next = b;
@@ -979,15 +983,26 @@ impl Market {
             a = next;
         }
         let quantum = base_factor / a;
-        let adjusted = (quantity as u128 / quantum) * quantum;
-        Ok(adjusted as u64)
+        Ok(quantity - quantity % quantum)
+    }
+
+    pub(crate) fn checked_order_quote(
+        price: u64,
+        quantity: u64,
+        base_decimals: u32,
+    ) -> Result<(u64, u128), O2Error> {
+        let factor = u128::from(Self::checked_pow_u64(base_decimals, "base.decimals")?);
+        let product = u128::from(price) * u128::from(quantity);
+        let quote = u64::try_from(product / factor)
+            .map_err(|_| O2Error::InvalidOrderParams("Order quote exceeds u64".into()))?;
+        Ok((quote, product % factor))
     }
 
     /// Validate that a price*quantity satisfies min_order and FractionalPrice constraints.
     pub fn validate_order(&self, price: u64, quantity: u64) -> Result<(), O2Error> {
-        let base_factor = Self::checked_pow_u128(self.base.decimals, "base.decimals")?;
-        let quote_value = (price as u128 * quantity as u128) / base_factor;
-        let min_order: u128 = self.min_order as u128;
+        let (quote_value, remainder) =
+            Self::checked_order_quote(price, quantity, self.base.decimals)?;
+        let min_order = self.min_order;
         if quote_value < min_order {
             return Err(O2Error::InvalidOrderParams(format!(
                 "Quote value {} below min_order {}",
@@ -995,7 +1010,7 @@ impl Market {
             )));
         }
         // FractionalPrice check
-        if (price as u128 * quantity as u128) % base_factor != 0 {
+        if remainder != 0 {
             return Err(O2Error::InvalidOrderParams(
                 "FractionalPrice: (price * quantity) % 10^base_decimals != 0".into(),
             ));

@@ -145,7 +145,32 @@ describe("Encoding Module", () => {
       ),
     ).toThrow("Spot or PostOnly");
   });
+  it.each(["buy", "sell"] as const)("checks the full %s quote before encoding", (side) => {
+    const market = {
+      contractId: `0x${"11".repeat(32)}`,
+      marketId: `0x${"22".repeat(32)}`,
+      base: { asset: `0x${"33".repeat(32)}`, decimals: 9, maxPrecision: 9, symbol: "BASE" },
+      quote: { asset: `0x${"44".repeat(32)}`, decimals: 9, maxPrecision: 9, symbol: "QUOTE" },
+    };
+    const order = {
+      side,
+      price: "1000000000",
+      quantity: GAS_MAX.toString(),
+      order_type: "Spot" as const,
+    };
+    expect(actionToCall({ CreateOrder: order }, market).amount).toBe(GAS_MAX);
+    expect(actionToCall({ CreateSharedOrder: order }, market).amount).toBe(GAS_MAX);
+    order.price = "2000000000";
+    order.quantity = (1n << 63n).toString();
+    expect(() => actionToCall({ CreateOrder: order }, market)).toThrow(/quote outside u64/);
+    expect(() => actionToCall({ CreateSharedOrder: order }, market)).toThrow(/quote outside u64/);
+  });
+
   describe("u64BE", () => {
+    it.each([-1n, GAS_MAX + 1n, Number.MAX_SAFE_INTEGER + 1])("rejects %s", (value) => {
+      expect(() => u64BE(value)).toThrow(/u64/);
+    });
+
     it("encodes 0 correctly", () => {
       const result = u64BE(0);
       expect(result.length).toBe(8);
