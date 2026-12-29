@@ -13,6 +13,7 @@ import {
   RateLimitExceeded,
 } from "../../src/ccxt/index.js";
 import {
+  InsufficientBalance,
   InvalidSession,
   O2Error,
   RateLimitExceeded as O2RateLimitExceeded,
@@ -140,6 +141,13 @@ describe("official CCXT error mapping", () => {
         "privateSubmission",
       ),
     ).toBeInstanceOf(InvalidOrder);
+  });
+
+  it("maps a typed balance rejection to InsufficientFunds and preserves the cause", () => {
+    const error = new InsufficientBalance();
+    const mapped = mapO2Error(error, "privateSubmission");
+    expect(mapped).toBeInstanceOf(InsufficientFunds);
+    expect(mapped.cause).toBe(error);
   });
 
   it("maps a direct balance rejection to InsufficientFunds", () => {
